@@ -33,7 +33,7 @@ jobs:
           command: validate
 
   plan:
-    name: plan ${{ matrix.env }}
+    name: plan
     if: github.event_name == 'pull_request'
     needs: validate
     runs-on: ubuntu-latest

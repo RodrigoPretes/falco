@@ -47,9 +47,15 @@ fi
 
 tools="check-jsonschema"   # validate
 changed=""
-if [[ "$CMD" != "validate" ]]; then
+export FALCO_DIR SQUAD_DIR FALCO_SQUAD="$SQUAD" FALCO_BASE_REF="$BASE_REF"
+if [[ "$CMD" == "validate" ]]; then
+  # Todos os ambientes, incluindo remoções (o require-pr só roda se houver JSON mexido).
+  # Sem `|| true` no diff: se ele falhar, o job TEM que quebrar.
+  changed_list="$(git -C "$SQUAD_DIR" diff --name-only "$BASE_REF" HEAD -- 'solutions/' ':(exclude,glob)**/.gitkeep')"
+  changed="$(grep -c . <<< "$changed_list" || true)"
+  echo "Arquivos alterados em solutions/: $changed"
+else
   # Sem `|| true` no diff: se ele falhar, o job TEM que quebrar (senão "passa" sem aplicar nada).
-  export FALCO_DIR SQUAD_DIR FALCO_SQUAD="$SQUAD" FALCO_BASE_REF="$BASE_REF"
   changed_list="$(bash "$FALCO_DIR/scripts/falco-run.sh" changed "$ENV_NAME")"
   changed="$(grep -c . <<< "$changed_list" || true)"
   echo "JSONs alterados em $ENV_NAME: $changed"
