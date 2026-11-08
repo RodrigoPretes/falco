@@ -37,20 +37,15 @@ if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
   fi
 fi
 
-# shellcheck disable=SC1091
-source "$FALCO_DIR/config/versions.env"
-
 {
   echo "FALCO_DIR=$FALCO_DIR"
   echo "SQUAD_DIR=$SQUAD_DIR"
   echo "FALCO_SQUAD=$SQUAD"
   echo "FALCO_SQUAD_CONFIG=$SQUAD_CFG"
   echo "FALCO_BASE_REF=$BASE_REF"
-  echo "TERRAFORM_VERSION=$TERRAFORM_VERSION"
-  echo "SOPS_VERSION=$SOPS_VERSION"
 } >> "$GITHUB_ENV"
 
-needs_tools=true
+tools="check-jsonschema"   # validate
 changed=""
 if [[ "$CMD" != "validate" ]]; then
   # Sem `|| true` no diff: se ele falhar, o job TEM que quebrar (senão "passa" sem aplicar nada).
@@ -58,7 +53,12 @@ if [[ "$CMD" != "validate" ]]; then
   changed_list="$(bash "$FALCO_DIR/scripts/falco-run.sh" changed "$ENV_NAME")"
   changed="$(grep -c . <<< "$changed_list" || true)"
   echo "JSONs alterados em $ENV_NAME: $changed"
-  [[ "$CMD" == "approve" || "$changed" == "0" ]] && needs_tools=false
+  case "$CMD" in
+    plan)    tools="terraform sops checkov" ;;
+    apply)   tools="terraform sops" ;;
+    approve) tools="" ;;
+  esac
+  [[ "$changed" == "0" ]] && tools=""
 
   if [[ "$CMD" != "approve" ]]; then
     client_id="$(jq -r --arg e "$ENV_NAME" '.environments[$e].client_id // empty' "$SQUAD_CFG")"
@@ -84,8 +84,7 @@ fi
 
 {
   echo "changed=$changed"
-  echo "needs-tools=$needs_tools"
-  echo "tools-key=tf${TERRAFORM_VERSION}-sops${SOPS_VERSION}-v1"
+  echo "tools=$tools"
 } >> "$GITHUB_OUTPUT"
 
 echo "Falco: squad=$SQUAD comando=$CMD ambiente=${ENV_NAME:-todos} base=$BASE_REF"

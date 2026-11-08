@@ -39,20 +39,16 @@ runs:
         EVENT_BEFORE: ${{ github.event.before }}
       run: bash "$GITHUB_ACTION_PATH/context.sh"
 
-    # Ferramentas: só quando há o que fazer. O cache evita reinstalar checkov a cada job.
-    - name: Cache das ferramentas
-      if: steps.ctx.outputs.needs-tools == 'true'
-      uses: actions/cache@v4
-      with:
-        path: ${{ runner.tool_cache }}/falco
-        key: falco-tools-${{ runner.os }}-${{ steps.ctx.outputs.tools-key }}
-
-    - name: Instalar terraform, sops, check-jsonschema e checkov
-      if: steps.ctx.outputs.needs-tools == 'true'
+    # Ferramentas: só as que o comando usa. SEM actions/cache de propósito: o cache do repo da squad
+    # pode ser escrito por quem tem push na main dela, e estes binários rodam com credencial do Azure.
+    # O install-tools.sh confere SHA256 (config/versions.env) e fixa as versões do pip.
+    - name: Instalar ferramentas (${{ steps.ctx.outputs.tools }})
+      if: steps.ctx.outputs.tools != ''
       shell: bash
       env:
-        FALCO_TOOLS_DIR: ${{ runner.tool_cache }}/falco
-      run: bash "$FALCO_DIR/scripts/install-tools.sh" "$TERRAFORM_VERSION" "$SOPS_VERSION"
+        FALCO_TOOLS_DIR: ${{ runner.temp }}/falco-tools
+        FALCO_TOOLS: ${{ steps.ctx.outputs.tools }}
+      run: bash "$FALCO_DIR/scripts/install-tools.sh" $FALCO_TOOLS
 
     # Sem branch protection (repo privado no plano Free): o próprio Falco recusa aplicar push que não veio de PR.
     - name: Exigir PR mergeado
@@ -60,6 +56,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
+        EVENT_FORCED: ${{ github.event.forced }}
       run: bash "$FALCO_DIR/scripts/gh/require-pr.sh"
 
     - name: Login no Azure (OIDC)

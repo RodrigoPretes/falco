@@ -59,6 +59,24 @@ assign() { # $1 = role, $2 = scope, $3 = principal object id, [$4 = condição]
   echo "  + $1"
 }
 
+# Condição ABAC: leitura/escrita/remoção de blob só sob tfstate/<squad>/.
+# Listar blobs fica liberado (o `terraform init` lista workspaces; List não tem atributo de path) — expõe só nomes.
+state_condition() {
+  local blobs="Microsoft.Storage/storageAccounts/blobServices/containers/blobs"
+  cat <<COND | tr -s ' \n' ' '
+((
+  !(ActionMatches{'$blobs/read'} AND NOT SubOperationMatches{'Blob.List'})
+  AND !(ActionMatches{'$blobs/write'})
+  AND !(ActionMatches{'$blobs/delete'})
+  AND !(ActionMatches{'$blobs/add/action'})
+  AND !(ActionMatches{'$blobs/deleteBlobVersion/action'})
+ ) OR (
+  @Resource[Microsoft.Storage/storageAccounts/blobServices/containers:name] StringEquals 'tfstate'
+  AND @Resource[$blobs:path] StringStartsWith '$SQUAD/'
+))
+COND
+}
+
 # ------------------------------------------------------------------ key
 do_key() {
   echo "== chave SOPS $KEY_NAME"
@@ -105,7 +123,8 @@ do_identity() {
     assign "Contributor" "/subscriptions/$SUB_ID" "$principal_id"
     assign "Role Based Access Control Administrator" "/subscriptions/$SUB_ID" "$principal_id" "$cond"
     sa_id="$(az storage account show -n "stfalcotfstate$env" -g "rg-falco-tfstate-$env" --query id -o tsv)"
-    assign "Storage Blob Data Contributor" "$sa_id" "$principal_id"
+    # Só os blobs da própria squad (o state de outra squad tem os segredos dela em texto puro).
+    assign "Storage Blob Data Contributor" "$sa_id" "$principal_id" "$(state_condition)"
     assign "Key Vault Crypto User" "$key_scope" "$principal_id"
 
     # Credenciais federadas: só o workflow do Falco nesta versão, chamado pelo repo da squad, em PR ou na main.

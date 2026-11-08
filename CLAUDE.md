@@ -38,7 +38,10 @@ Terraform · Azure · GitHub (repos privados) · GitHub Actions · SOPS (chave n
 - **Segredos — decisão consciente do Rodrigo**: valores das variáveis de ambiente passam pelo Git criptografados (SOPS) e são gravados no Key Vault pelo Terraform. Consequência aceita: ficam em texto puro no tfstate → storage de state tratado como sensível. Evolução futura possível: `value_wo` (write-only) ou squad gravando o valor direto no cofre.
 - **Key Vault**: RBAC; a identidade da pipeline recebe *Key Vault Secrets Officer* no cofre (com espera de 60s para propagar); `secret_readers` concede *Key Vault Secrets User* (= mudança de permissão, revisão de Segurança). Nomes de segredo: só letras, números e hífen.
 - **Acesso público do Key Vault** ligado por padrão porque o agente não está na VNet. Fechar exige agente self-hosted na VNet + private endpoint.
-- **Runner**: GitHub-hosted `ubuntu-latest`, fixo no workflow (sem inputs: a squad não escolhe runner nem nome de squad). Ferramentas em cache (`actions/cache`).
+- **Runner**: GitHub-hosted `ubuntu-latest`, fixo no workflow (sem inputs: a squad não escolhe runner nem nome de squad).
+- **Ferramentas sem cache** (`actions/cache` do repo da squad é gravável por quem tem push na main dela): baixadas por job, terraform/sops conferidos por SHA256 e pip com versão fixa (`config/versions.env`).
+- **State isolado por squad**: Storage Blob Data Contributor com condição ABAC no prefixo `<squad>/` (listar fica liberado para o `terraform init`).
+- **require-pr**: o HEAD do push precisa ser o `merge_commit_sha` de um PR mergeado na main; push forçado é recusado.
 - **Subscription única** (`Azure subscription 1`): HML e PRD separados por resource group e storage de state, não por subscription.
 - **Locks ReadOnly** em `rg-falco-core` e `rg-falco-tfstate-*` (`scripts/bootstrap/lib.sh`): Contributor das squads não altera a plataforma (ex.: religar shared key do state e listar chaves). Scripts de bootstrap destravam e religam.
 - **RG da solution** precisa ter a tag `squad` da própria squad (checado no `falco-run.sh` antes do plan/apply).
@@ -68,6 +71,7 @@ docs/                   arquitetura (Mermaid) e setup (GitHub + Azure)
 - Implementar a CLI (`cli/README.md`) — linguagem a definir.
 - **BLOQUEANTE antes da 2ª squad** — isolamento entre squads: as identidades têm Contributor + RBAC Administrator (condicionado às roles de segredo do KV) na subscription inteira. Uma squad consegue alterar RGs/cofres de outra e se dar *Key Vault Secrets Officer* no cofre de outra. Caminhos: subscription por squad (management group), ou RGs pré-criados pela plataforma com RBAC por RG. Também alcança RGs fora do Falco na subscription.
 - Cada versão nova do Falco exige credenciais federadas novas por squad (`FALCO_REF=... onboard-squad.sh <squad> identity`), e onboarding de squad nova exige release (config fica na tag). Avaliar tag móvel de major (`v0`) se ficar trabalhoso.
+- Tag mutável: `v0.1.0` pode ser movida por quem escreve no `falco` (sem rulesets de tag no Free privado). Avaliar fixar `uses` por SHA e a credencial federada no SHA.
 - Mesma identidade para plan (PR) e apply: separar identidade de plan (somente leitura) quando houver mais squads.
 - Gate de aprovação por issue mantém o job esperando (consome minutos do Actions). Reavaliar se migrar para plano com Environments.
 - Definir o fluxo de destroy.
