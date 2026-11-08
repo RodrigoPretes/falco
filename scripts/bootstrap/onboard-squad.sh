@@ -47,10 +47,22 @@ SUB_ID="$(az account show --query id -o tsv)"
 TENANT_ID="$(az account show --query tenantId -o tsv)"
 LOCATION="$(az group show -n "$CORE_RG" --query location -o tsv)"
 
+norm() { tr -d ' \n\r\t' <<< "$1"; }   # compara condições ignorando espaços/quebras
+
 assign() { # $1 = role, $2 = scope, $3 = principal object id, [$4 = condição]
-  if [[ -n "$(az role assignment list --assignee-object-id "$3" --role "$1" --scope "$2" --query '[0].id' -o tsv)" ]]; then
-    echo "  = $1"
-    return
+  local existing id current
+  existing="$(az role assignment list --assignee-object-id "$3" --role "$1" --scope "$2" \
+    --query '[0].{id:id, condition:condition}' -o json)"
+  id="$(jq -r '.id // empty' <<< "${existing:-null}")"
+  if [[ -n "$id" ]]; then
+    current="$(jq -r '.condition // empty' <<< "$existing")"
+    # Fail-closed: se a condição existente não for exatamente a desejada (inclusive ausente), recria.
+    if [[ "$(norm "$current")" == "$(norm "${4:-}")" ]]; then
+      echo "  = $1"
+      return
+    fi
+    echo "  ~ $1: condição diferente da desejada, recriando"
+    az role assignment delete --ids "$id" -o none
   fi
   local extra=()
   [[ -n "${4:-}" ]] && extra=(--condition "$4" --condition-version 2.0)
