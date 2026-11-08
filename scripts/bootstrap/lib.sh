@@ -24,7 +24,14 @@ platform_unlock() {
       echo "  (lock removido de $rg)"
     fi
   done
-  sleep 5   # propagação do lock
+  # Confirma que não sobrou lock (sem isso, as escritas seguintes falham com ScopeLocked).
+  for rg in $(platform_rgs); do
+    if [[ -n "$(az lock list -g "$rg" --query '[0].name' -o tsv 2>/dev/null)" ]]; then
+      echo "ERRO: $rg ainda tem lock ($(az lock list -g "$rg" --query '[].name' -o tsv | tr '\n' ' ')). Remova e rode de novo." >&2
+      exit 1
+    fi
+  done
+  sleep 15   # propagação da remoção do lock no ARM
 }
 
 platform_lock() {

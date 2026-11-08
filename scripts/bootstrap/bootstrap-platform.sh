@@ -26,7 +26,7 @@ echo "Subscription: $SUB_ID | executor: $ME | região: $LOCATION"
 tags=(managed_by=falco-bootstrap component=falco-platform)
 
 # Resource providers usados pelo Falco (bootstrap e recursos das squads). Subscription nova vem sem eles.
-for ns in Microsoft.Storage Microsoft.KeyVault; do
+for ns in Microsoft.Storage Microsoft.KeyVault Microsoft.ManagedIdentity; do
   if [[ "$(az provider show -n "$ns" --query registrationState -o tsv)" != "Registered" ]]; then
     echo "Registrando provider $ns..."
     az provider register -n "$ns" --wait -o none

@@ -26,7 +26,7 @@ Environments e ligar branch protection com o check `falco / validar` obrigatóri
 ## 3. Infra base no Azure (uma vez)
 
 `scripts/bootstrap/bootstrap-platform.sh` (idempotente):
-- registra os providers `Microsoft.Storage` e `Microsoft.KeyVault`;
+- registra os providers `Microsoft.Storage`, `Microsoft.KeyVault` e `Microsoft.ManagedIdentity`;
 - `rg-falco-tfstate-<env>` + `stfalcotfstate<env>` (container `tfstate`; sem shared key, sem acesso público,
   versionamento + soft delete) — backend em `config/backends.json`;
 - `rg-falco-core` + `kv-falco-keys` (RBAC, purge protection) para as chaves SOPS;
