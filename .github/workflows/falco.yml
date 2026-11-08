@@ -1,0 +1,117 @@
+# Workflow reutilizável do Falco. Os repositórios das squads NÃO escrevem pipeline:
+# eles só chamam este arquivo numa tag fixa (ver .github/workflows/falco.yml do repo squad-arquitetura).
+#
+#   PR para a main:   validar -> plan HML + plan PRD (resumo comentado no PR)
+#   Merge na main:    validar (+ exige PR) -> apply HML
+#                                          -> aprovação PRD (issue) -> apply PRD
+#
+# Segurança: as identidades Azure das squads só aceitam token OIDC emitido para ESTE workflow nesta tag
+# (claim job_workflow_ref na credencial federada) — equivalente ao "Required template" do Azure DevOps.
+#
+# A versão da action abaixo (@vX.Y.Z) é sempre a mesma tag deste arquivo: atualizada pelo scripts/release.sh.
+name: falco
+
+on:
+  workflow_call: {}
+  # Sem inputs de propósito: a squad não escolhe runner (um runner dela capturaria o token Azure)
+  # nem nome de squad (vem do nome do repositório).
+
+jobs:
+  validate:
+    name: validar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: squad
+          fetch-depth: 0
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.1.0
+        with:
+          command: validate
+
+  plan:
+    name: plan ${{ matrix.env }}
+    if: github.event_name == 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [hml, prd]
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: squad
+          fetch-depth: 0
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.1.0
+        with:
+          command: plan
+          environment: ${{ matrix.env }}
+
+  apply-hml:
+    name: apply hml
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    concurrency:
+      group: falco-${{ github.repository }}-apply-hml
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: squad
+          fetch-depth: 0
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.1.0
+        with:
+          command: apply
+          environment: hml
+
+  approve-prd:
+    name: aprovação prd
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: squad
+          fetch-depth: 0
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.1.0
+        with:
+          command: approve
+          environment: prd
+
+  apply-prd:
+    name: apply prd
+    needs: approve-prd
+    runs-on: ubuntu-latest
+    concurrency:
+      group: falco-${{ github.repository }}-apply-prd
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: squad
+          fetch-depth: 0
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.1.0
+        with:
+          command: apply
+          environment: prd

@@ -1,0 +1,4 @@
+{
+  "hml": { "resource_group": "rg-falco-tfstate-hml", "storage_account": "stfalcotfstatehml", "container": "tfstate" },
+  "prd": { "resource_group": "rg-falco-tfstate-prd", "storage_account": "stfalcotfstateprd", "container": "tfstate" }
+}

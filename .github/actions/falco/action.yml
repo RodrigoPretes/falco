@@ -1,0 +1,101 @@
+# Action interna do Falco: usada SÓ pelo workflow reutilizável .github/workflows/falco.yml.
+# Ela existe para trazer o código do Falco (scripts, stacks, schemas, config) para o runner sem token extra:
+# o GitHub baixa o repositório inteiro da action, e $GITHUB_ACTION_PATH/../../.. é a raiz do Falco.
+name: Falco
+description: Valida, planeja, aplica ou aprova (PRD) os JSONs alterados no repositório da squad.
+
+inputs:
+  command:
+    description: "validate | plan | apply | approve"
+    required: true
+  environment:
+    description: "hml | prd (plan, apply e approve)"
+    required: false
+    default: ""
+  squad-path:
+    description: Caminho (relativo ao workspace) do checkout do repositório da squad.
+    required: false
+    default: squad
+  github-token:
+    description: Token para comentar no PR, abrir a issue de aprovação e checar o PR do commit.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  changed:
+    description: Quantidade de JSONs alterados no ambiente (vazio no validate).
+    value: ${{ steps.ctx.outputs.changed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Contexto do Falco
+      id: ctx
+      shell: bash
+      env:
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_SQUAD_PATH: ${{ inputs.squad-path }}
+        EVENT_BEFORE: ${{ github.event.before }}
+      run: bash "$GITHUB_ACTION_PATH/context.sh"
+
+    # Ferramentas: só quando há o que fazer. O cache evita reinstalar checkov a cada job.
+    - name: Cache das ferramentas
+      if: steps.ctx.outputs.needs-tools == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.tool_cache }}/falco
+        key: falco-tools-${{ runner.os }}-${{ steps.ctx.outputs.tools-key }}
+
+    - name: Instalar terraform, sops, check-jsonschema e checkov
+      if: steps.ctx.outputs.needs-tools == 'true'
+      shell: bash
+      env:
+        FALCO_TOOLS_DIR: ${{ runner.tool_cache }}/falco
+      run: bash "$FALCO_DIR/scripts/install-tools.sh" "$TERRAFORM_VERSION" "$SOPS_VERSION"
+
+    # Sem branch protection (repo privado no plano Free): o próprio Falco recusa aplicar push que não veio de PR.
+    - name: Exigir PR mergeado
+      if: inputs.command == 'validate' && github.event_name == 'push' && steps.ctx.outputs.changed != '0'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: bash "$FALCO_DIR/scripts/gh/require-pr.sh"
+
+    - name: Login no Azure (OIDC)
+      if: (inputs.command == 'plan' || inputs.command == 'apply') && steps.ctx.outputs.changed != '0'
+      uses: azure/login@v2
+      with:
+        client-id: ${{ steps.ctx.outputs.client-id }}
+        tenant-id: ${{ steps.ctx.outputs.tenant-id }}
+        subscription-id: ${{ steps.ctx.outputs.subscription-id }}
+
+    - name: Falco · ${{ inputs.command }} ${{ inputs.environment }}
+      id: run
+      if: inputs.command == 'validate' || ((inputs.command == 'plan' || inputs.command == 'apply') && steps.ctx.outputs.changed != '0')
+      shell: bash
+      env:
+        FALCO_COMMAND: ${{ inputs.command }}
+        FALCO_ENV: ${{ inputs.environment }}
+        FALCO_SUMMARY: ${{ runner.temp }}/falco-summary-${{ inputs.command }}-${{ inputs.environment }}.md
+      # Inputs só via env (nunca interpolados no script); context.sh já validou os valores.
+      run: bash "$FALCO_DIR/scripts/falco-run.sh" "$FALCO_COMMAND" $FALCO_ENV
+
+    - name: Comentar o plan no PR
+      if: always() && inputs.command == 'plan' && github.event_name == 'pull_request' && steps.ctx.outputs.changed != '0'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PLAN_OUTCOME: ${{ steps.run.outcome }}
+        FALCO_ENV: ${{ inputs.environment }}
+        FALCO_SUMMARY: ${{ runner.temp }}/falco-summary-plan-${{ inputs.environment }}.md
+      run: bash "$FALCO_DIR/scripts/gh/pr-comment.sh"
+
+    - name: Aprovação de ${{ inputs.environment }}
+      if: inputs.command == 'approve' && steps.ctx.outputs.changed != '0'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        FALCO_ENV: ${{ inputs.environment }}
+      run: bash "$FALCO_DIR/scripts/gh/approve.sh"

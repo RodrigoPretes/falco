@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "falco/keyvault.schema.json",
+  "title": "Falco — Key Vault",
+  "type": "object",
+  "required": ["falco", "parameters"],
+  "additionalProperties": false,
+  "properties": {
+    "falco": {
+      "type": "object",
+      "required": ["resource", "schemaVersion"],
+      "additionalProperties": false,
+      "properties": {
+        "resource": { "const": "keyvault" },
+        "schemaVersion": { "const": 1 }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": ["solution", "environment", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "solution": { "type": "string", "pattern": "^[a-z0-9-]{2,40}$" },
+        "environment": { "enum": ["hml", "prd"] },
+        "name": {
+          "description": "Nome do Key Vault: 3-24 caracteres, começa com letra, só letras/números/hífen.",
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9-]{1,22}[a-zA-Z0-9]$"
+        },
+        "location": { "type": "string", "default": "brazilsouth" },
+        "sku_name": { "enum": ["standard", "premium"] },
+        "public_network_access_enabled": { "type": "boolean" },
+        "secrets": {
+          "description": "Variáveis de ambiente. Os valores DEVEM estar criptografados com SOPS (ENC[...]).",
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-zA-Z0-9-]{1,127}$" },
+          "additionalProperties": { "type": "string" }
+        },
+        "secret_readers": {
+          "description": "Object IDs que recebem Key Vault Secrets User (dispara revisão de Segurança).",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "uniqueItems": true
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "sops": { "type": "object" }
+  }
+}
