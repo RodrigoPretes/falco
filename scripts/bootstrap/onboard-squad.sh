@@ -81,7 +81,7 @@ state_condition() {
   AND !(ActionMatches{'$blobs/write'})
   AND !(ActionMatches{'$blobs/delete'})
   AND !(ActionMatches{'$blobs/add/action'})
-  AND !(ActionMatches{'$blobs/deleteBlobVersion/action'})
+  AND !(ActionMatches{'$blobs/move/action'})
  ) OR (
   @Resource[Microsoft.Storage/storageAccounts/blobServices/containers:name] StringEquals 'tfstate'
   AND @Resource[$blobs:path] StringStartsWith '$SQUAD/'
