@@ -37,10 +37,10 @@ Environments e ligar branch protection com o check `falco / validar` obrigatóri
 
 ```bash
 scripts/bootstrap/onboard-squad.sh <squad> key        # chave SOPS squad-<squad>; imprime a URL p/ o .sops.yaml
-scripts/bootstrap/onboard-squad.sh <squad> identity   # identidades + RBAC + credenciais federadas; grava config/squads/<squad>.json
-#   commitar config/squads/<squad>.json no falco e lançar versão (scripts/release.sh)
-gh repo create RodrigoPretes/squad-<squad> --private  # a partir do modelo squad-arquitetura (sem solutions/*)
+gh repo create RodrigoPretes/squad-<squad> --private  # vazio; conteúdo a partir do modelo squad-arquitetura (sem solutions/*)
 scripts/bootstrap/onboard-squad.sh <squad> github     # libera o workflow do Falco e customiza o sub do OIDC
+scripts/bootstrap/onboard-squad.sh <squad> identity   # identidades + RBAC + credenciais federadas; grava config/squads/<squad>.json
+#   commitar config/squads/<squad>.json no falco e lançar versão (scripts/release.sh); só então dar push no repo da squad
 ```
 
 `identity` cria, por ambiente, a managed identity `id-falco-<squad>-<env>` (em `rg-falco-core`) com:
@@ -49,7 +49,8 @@ scripts/bootstrap/onboard-squad.sh <squad> github     # libera o workflow do Fal
 - **Storage Blob Data Contributor** no storage de state do ambiente;
 - **Key Vault Crypto User** só na chave SOPS da squad;
 - credenciais federadas `pr-<versão>` e `main-<versão>` com subject
-  `repo:<owner>/squad-<squad>:<pull_request | ref:refs/heads/main>:job_workflow_ref:<owner>/falco/.github/workflows/falco.yml@refs/tags/<versão>`.
+  `repo:<owner>@<owner_id>/squad-<squad>@<repo_id>:<pull_request | ref:refs/heads/main>:job_workflow_ref:<owner>/falco/.github/workflows/falco.yml@refs/tags/<versão>`
+  (prefixo imutável que o GitHub devolve em `actions/oidc/customization/sub`).
 
 ## 5. Nova versão do Falco
 

@@ -54,8 +54,8 @@ needs_tools=true
 changed=""
 if [[ "$CMD" != "validate" ]]; then
   # Sem `|| true` no diff: se ele falhar, o job TEM que quebrar (senão "passa" sem aplicar nada).
-  changed_list="$(FALCO_DIR="$FALCO_DIR" SQUAD_DIR="$SQUAD_DIR" FALCO_SQUAD="$SQUAD" FALCO_BASE_REF="$BASE_REF" \
-    bash "$FALCO_DIR/scripts/falco-run.sh" changed "$ENV_NAME")"
+  export FALCO_DIR SQUAD_DIR FALCO_SQUAD="$SQUAD" FALCO_BASE_REF="$BASE_REF"
+  changed_list="$(bash "$FALCO_DIR/scripts/falco-run.sh" changed "$ENV_NAME")"
   changed="$(grep -c . <<< "$changed_list" || true)"
   echo "JSONs alterados em $ENV_NAME: $changed"
   [[ "$CMD" == "approve" || "$changed" == "0" ]] && needs_tools=false

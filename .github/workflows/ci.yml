@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Versões
-        run: cat config/versions.env >> "$GITHUB_ENV"
+        run: grep -E '^[A-Z_]+=' config/versions.env >> "$GITHUB_ENV"
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}

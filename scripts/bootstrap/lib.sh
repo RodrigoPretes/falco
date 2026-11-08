@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Funções comuns dos scripts de bootstrap (source).
 #
 # Locks ReadOnly nos resource groups da plataforma.

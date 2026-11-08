@@ -3,11 +3,12 @@
 #
 # Uso: onboard-squad.sh <squad> <etapa>
 #   key       chave SOPS "squad-<squad>" no kv-falco-keys (imprime a URL para o .sops.yaml da squad)
-#   identity  managed identity por ambiente (id-falco-<squad>-<env>), RBAC e credenciais federadas
-#             presas ao workflow do Falco na versão FALCO_REF; grava config/squads/<squad>.json
 #   github    libera o uso do workflow/action do Falco pelos repos do dono e customiza o "sub" do OIDC
 #             no repo squad-<squad> (inclui job_workflow_ref). Os dois repositórios precisam existir.
-#   all       as três, nessa ordem
+#   identity  managed identity por ambiente (id-falco-<squad>-<env>), RBAC e credenciais federadas
+#             presas ao workflow do Falco na versão FALCO_REF; grava config/squads/<squad>.json.
+#             Roda DEPOIS do github: o subject usa o prefixo imutável do repo (repo:<owner>@<id>/<repo>@<id>).
+#   all       as três, nessa ordem (key, github, identity)
 #
 # Variáveis:
 #   FALCO_GH_OWNER       (padrão RodrigoPretes)     dono dos repositórios no GitHub
@@ -80,6 +81,13 @@ do_identity() {
   # Só pode criar/remover atribuições das roles de segredo do Key Vault (o módulo keyvault usa essas duas).
   local cond="((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$ROLE_KV_SECRETS_OFFICER, $ROLE_KV_SECRETS_USER})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$ROLE_KV_SECRETS_OFFICER, $ROLE_KV_SECRETS_USER}))"
 
+  # Prefixo do "sub" definido pelo GitHub para o repo (formato imutável, com IDs: sobrevive a rename
+  # e não é reaproveitado se alguém recriar um repo com o mesmo nome).
+  local sub_prefix
+  sub_prefix="$(gh api "repos/$SQUAD_REPO/actions/oidc/customization/sub" --jq '.sub_claim_prefix // empty')"
+  [[ -n "$sub_prefix" ]] || sub_prefix="repo:$SQUAD_REPO"
+  echo "== prefixo do sub OIDC: $sub_prefix"
+
   local env_json="{}"
   for env in "${ENVS[@]}"; do
     local id_name="id-falco-$SQUAD-$env" client_id principal_id sa_id
@@ -104,7 +112,7 @@ do_identity() {
     local ctx name subject
     for ctx in pull_request "ref:refs/heads/main"; do
       if [[ "$ctx" == "pull_request" ]]; then name="pr-$ref_slug"; else name="main-$ref_slug"; fi
-      subject="repo:$SQUAD_REPO:$ctx:job_workflow_ref:$WORKFLOW@$FALCO_REF"
+      subject="$sub_prefix:$ctx:job_workflow_ref:$WORKFLOW@$FALCO_REF"
       if ! az identity federated-credential show -n "$name" --identity-name "$id_name" -g "$CORE_RG" -o none 2>/dev/null; then
         az identity federated-credential create -n "$name" --identity-name "$id_name" -g "$CORE_RG" \
           --issuer "$ISSUER" --subject "$subject" --audiences api://AzureADTokenExchange -o none
@@ -147,6 +155,6 @@ case "$STEP" in
   key)      do_key ;;
   identity) do_identity ;;
   github)   do_github ;;
-  all)      do_key; do_identity; do_github ;;
+  all)      do_key; do_github; do_identity ;;
   *) echo "etapa inválida: $STEP"; exit 2 ;;
 esac
