@@ -1,0 +1,12 @@
+{
+  "environments": {
+    "hml": {
+      "client_id": "753ca27c-1c4e-40e0-ba72-27eb3ab96f59",
+      "principal_id": "dca396f2-645c-44a6-9e01-68d71ac97ad1"
+    },
+    "prd": {
+      "client_id": "34e6ae74-af81-4d21-84ba-d9f69c208a6e",
+      "principal_id": "6b090bbe-f593-4f6b-bc21-d177356183de"
+    }
+  }
+}

@@ -86,7 +86,7 @@ echo "== custom role \"$PLATFORM_ROLE_NAME\""
 role_json="$(jq -n --arg n "$PLATFORM_ROLE_NAME" --arg s "/subscriptions/$SUB_ID" '{
   Name: $n,
   IsCustom: true,
-  Description: "Falco: cria resource groups das solutions (usada só pela identidade id-falco-platform-<env>).",
+  Description: "Falco: cria resource groups das solutions (usada só pelas identidades id-falco-platform-hml e -prd).",
   Actions: ["Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Resources/subscriptions/resourceGroups/write"],
   NotActions: [], DataActions: [], NotDataActions: [],
   AssignableScopes: [$s]
