@@ -90,7 +90,7 @@ flowchart LR
 - Quem cria o resource group de uma solution é a identidade de plataforma (`id-falco-platform-<env>`), no apply do
   stack `solution`, e ela só consegue: criar/ler resource groups (custom role *Falco Solution Creator*), atribuir
   *Contributor* e *RBAC Administrator* às identidades das superintendências (condição ABAC) e gravar states
-  `*/solution/*`. Credencial federada só na `main` dos repos das superintendências, no workflow do Falco na tag.
+  `*/*/<env>/solution/*.tfstate`. Credencial federada só na `main` dos repos das superintendências, no workflow do Falco na tag.
 - O stack `solution` dá à identidade da superintendência *Contributor* e *RBAC Administrator* (condicionado às roles
   de segredo do Key Vault) **só no RG da solution**. O nome do RG leva a superintendência (vem do nome do repo,
   não do JSON), então Crédito não consegue apontar para um RG de Financeiro.

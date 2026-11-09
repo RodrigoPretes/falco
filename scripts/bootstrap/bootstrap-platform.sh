@@ -80,7 +80,7 @@ assign "Key Vault Crypto Officer" "$(az keyvault show -n "$KEYS_KV" -g "$CORE_RG
 # uma solution é a identidade de plataforma, no apply do stack "solution", e ela só consegue:
 #   - criar/ler resource groups (custom role abaixo) e ler a subscription (Reader);
 #   - atribuir Contributor / RBAC Administrator às identidades das superintendências (condição em lib.sh);
-#   - ler/gravar states de solution (*/solution/*) no storage de state.
+#   - ler/gravar states de solution (*/*/<env>/solution/*.tfstate) no storage de state.
 # Credenciais federadas: só a main dos repos das superintendências, no workflow do Falco na tag (onboard.sh identity).
 echo "== custom role \"$PLATFORM_ROLE_NAME\""
 role_json="$(jq -n --arg n "$PLATFORM_ROLE_NAME" --arg s "/subscriptions/$SUB_ID" '{
@@ -116,7 +116,11 @@ for env in "${ENVS[@]}"; do
   assign "Reader" "/subscriptions/$SUB_ID" "$pid" ServicePrincipal
   assign "$PLATFORM_ROLE_NAME" "/subscriptions/$SUB_ID" "$pid" ServicePrincipal
   sa_id="$(az storage account show -n "stfalcotfstate$env" -g "rg-falco-tfstate-$env" --query id -o tsv)"
-  assign "Storage Blob Data Contributor" "$sa_id" "$pid" ServicePrincipal "$(state_condition StringLike '*/solution/*')"
+  # Só states de solution (<sup>/<solution>/<env>/solution/<solution>.tfstate). No ABAC o "*" também casa "/":
+  # ancorar no "/<env>/solution/" evita casar, por exemplo, credito/solution/hml/keyvault/kv.tfstate
+  # (state de Key Vault, com segredos) de uma solution chamada "solution".
+  assign "Storage Blob Data Contributor" "$sa_id" "$pid" ServicePrincipal \
+    "$(state_condition StringLike "*/*/$env/solution/*.tfstate")"
   platform_rbac_sync "$env" "$SUB_ID"
   platform_json="$(jq -c --arg e "$env" --arg c "$cid" --arg p "$pid" '.environments[$e] = {client_id: $c, principal_id: $p}' <<< "$platform_json")"
 done
