@@ -125,7 +125,7 @@ platform_rbac_sync() { # <env> <subscription id>
 
 # Condição ABAC de blob no storage de state: leitura/escrita/remoção só em blobs cujo path casa com o padrão.
 # Listar blobs fica liberado (o `terraform init` lista workspaces; List não tem atributo de path) — expõe só nomes.
-# Uso: state_condition StringStartsWith 'credito/'   |   state_condition StringLike '*/solution/*'
+# Uso: state_condition StringStartsWith 'credito/'   |   state_condition StringLike '*/*/hml/solution/*.tfstate'
 state_condition() { # <operador> <valor>
   local blobs="Microsoft.Storage/storageAccounts/blobServices/containers/blobs"
   cat <<COND | tr -s ' \n' ' '
