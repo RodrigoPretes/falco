@@ -1,0 +1,25 @@
+{
+  "name": "financeiro",
+  "display_name": "Financeiro",
+  "github_repository": "RodrigoPretes/financeiro",
+  "tenant_id": "26409b45-bf19-4bf5-9623-a589ac1adaf0",
+  "subscription_id": "03344992-231b-4c12-bcf0-51d7f8e0e340",
+  "sops_key_url": "https://kv-falco-keys.vault.azure.net/keys/financeiro/928426f9449d4076876940b3797fb550",
+  "devs_group_id": "9880a950-fe6f-4308-b047-8eacc7f49e30",
+  "devs_group": "grp-falco-financeiro-devs",
+  "environments": {
+    "hml": {
+      "client_id": "7ab23487-c57d-452b-a296-4894700e1dba",
+      "principal_id": "d13be9f4-e7de-409a-9e23-1f054a43ab76"
+    },
+    "prd": {
+      "client_id": "0e3e671f-bf06-41fb-aee8-ac9d57438d49",
+      "principal_id": "fd1498fc-2cbd-4fc7-b3a2-339a5a3cca4b"
+    }
+  },
+  "approvers": {
+    "prd": [
+      "RodrigoPretes"
+    ]
+  }
+}

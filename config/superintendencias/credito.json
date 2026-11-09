@@ -1,0 +1,25 @@
+{
+  "name": "credito",
+  "display_name": "Crédito",
+  "github_repository": "RodrigoPretes/credito",
+  "tenant_id": "26409b45-bf19-4bf5-9623-a589ac1adaf0",
+  "subscription_id": "03344992-231b-4c12-bcf0-51d7f8e0e340",
+  "sops_key_url": "https://kv-falco-keys.vault.azure.net/keys/credito/6fced8e22ca1492c83dcc512bf37c6a1",
+  "devs_group_id": "3fde94ba-6b2d-41d4-b650-598c79812217",
+  "devs_group": "grp-falco-credito-devs",
+  "environments": {
+    "hml": {
+      "client_id": "179cf28e-0f49-43bb-aa8b-e83808730e85",
+      "principal_id": "34c011e6-9fec-4df3-8c0a-e309bd92cb39"
+    },
+    "prd": {
+      "client_id": "c8a4fe4c-abc0-4d62-8e5b-783c641f78bb",
+      "principal_id": "b96f869e-660b-4c37-9318-9a51964e1f5f"
+    }
+  },
+  "approvers": {
+    "prd": [
+      "RodrigoPretes"
+    ]
+  }
+}

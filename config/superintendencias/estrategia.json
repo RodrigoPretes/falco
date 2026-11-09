@@ -1,0 +1,25 @@
+{
+  "name": "estrategia",
+  "display_name": "Estratégia",
+  "github_repository": "RodrigoPretes/estrategia",
+  "tenant_id": "26409b45-bf19-4bf5-9623-a589ac1adaf0",
+  "subscription_id": "03344992-231b-4c12-bcf0-51d7f8e0e340",
+  "sops_key_url": "https://kv-falco-keys.vault.azure.net/keys/estrategia/9d154421e5e046c68b5c3da0dfeb5b0b",
+  "devs_group_id": "88e46ea0-1727-472f-a449-6403e996462d",
+  "devs_group": "grp-falco-estrategia-devs",
+  "environments": {
+    "hml": {
+      "client_id": "3144561f-a70d-4791-bfb8-b86253b263ae",
+      "principal_id": "77b24eee-d7b5-4b4b-9603-f716f9f488f8"
+    },
+    "prd": {
+      "client_id": "a3a3069d-9519-4c65-b73b-fd159ed99ff7",
+      "principal_id": "68437238-b4b8-477c-b71a-71c44379b474"
+    }
+  },
+  "approvers": {
+    "prd": [
+      "RodrigoPretes"
+    ]
+  }
+}
