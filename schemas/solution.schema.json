@@ -3,32 +3,66 @@
   "$id": "falco/solution.schema.json",
   "title": "Falco — solution (resource group)",
   "type": "object",
-  "required": ["falco", "parameters"],
+  "required": [
+    "falco",
+    "parameters"
+  ],
   "additionalProperties": false,
   "properties": {
     "falco": {
       "type": "object",
-      "required": ["resource", "schemaVersion"],
+      "required": [
+        "resource",
+        "schemaVersion"
+      ],
       "additionalProperties": false,
       "properties": {
-        "resource": { "const": "solution" },
-        "schemaVersion": { "const": 1 }
+        "resource": {
+          "const": "solution"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
       }
     },
     "parameters": {
       "type": "object",
-      "required": ["solution", "environment"],
+      "required": [
+        "solution",
+        "environment"
+      ],
       "additionalProperties": false,
       "properties": {
-        "solution": { "type": "string", "pattern": "^[a-z0-9-]{2,40}$" },
-        "environment": { "enum": ["hml", "prd"] },
-        "location": { "type": "string", "default": "brazilsouth" },
+        "solution": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$",
+          "description": "Nome da solution/projeto (ex.: emprestimos). Vira parte do resource group."
+        },
+        "environment": {
+          "enum": [
+            "hml",
+            "prd"
+          ]
+        },
+        "location": {
+          "type": "string",
+          "default": "brazilsouth",
+          "description": "Região do Azure.",
+          "x-falco-prompt": "Região do Azure"
+        },
         "tags": {
           "type": "object",
-          "additionalProperties": { "type": "string" }
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Tags extras do resource group (solution, environment, superintendencia e managed_by são automáticas).",
+          "x-falco-prompt": "Tags extras"
         }
       }
     },
-    "sops": { "type": "object" }
-  }
+    "sops": {
+      "type": "object"
+    }
+  },
+  "description": "Resource group de uma solution (projeto) da superintendência: rg-<superintendencia>-<solution>-<ambiente>."
 }

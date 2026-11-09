@@ -2,7 +2,7 @@
 # Ela existe para trazer o código do Falco (scripts, stacks, schemas, config) para o runner sem token extra:
 # o GitHub baixa o repositório inteiro da action, e $GITHUB_ACTION_PATH/../../.. é a raiz do Falco.
 name: Falco
-description: Valida, planeja, aplica ou aprova (PRD) os JSONs alterados no repositório da squad.
+description: Valida, planeja, aplica ou aprova (PRD) os JSONs alterados no repositório da superintendência.
 
 inputs:
   command:
@@ -12,10 +12,10 @@ inputs:
     description: "hml | prd (plan, apply e approve)"
     required: false
     default: ""
-  squad-path:
-    description: Caminho (relativo ao workspace) do checkout do repositório da squad.
+  repo-path:
+    description: Caminho (relativo ao workspace) do checkout do repositório da superintendência.
     required: false
-    default: squad
+    default: repo
   github-token:
     description: Token para comentar no PR, abrir a issue de aprovação e checar o PR do commit.
     required: false
@@ -35,11 +35,11 @@ runs:
       env:
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_ENVIRONMENT: ${{ inputs.environment }}
-        INPUT_SQUAD_PATH: ${{ inputs.squad-path }}
+        INPUT_REPO_PATH: ${{ inputs.repo-path }}
         EVENT_BEFORE: ${{ github.event.before }}
       run: bash "$GITHUB_ACTION_PATH/context.sh"
 
-    # Ferramentas: só as que o comando usa. SEM actions/cache de propósito: o cache do repo da squad
+    # Ferramentas: só as que o comando usa. SEM actions/cache de propósito: o cache do repo da superintendência
     # pode ser escrito por quem tem push na main dela, e estes binários rodam com credencial do Azure.
     # O install-tools.sh confere SHA256 (config/versions.env) e fixa as versões do pip.
     - name: Instalar ferramentas (${{ steps.ctx.outputs.tools }})

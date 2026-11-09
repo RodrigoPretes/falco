@@ -4,7 +4,7 @@
 #
 # Versões e checksums vêm de config/versions.env (repositório Falco).
 # Segurança: os jobs de apply rodam com credencial do Azure, então NÃO usamos actions/cache aqui
-# (o cache do repo da squad pode ser escrito por quem tem push na main dela). Binários são baixados
+# (o cache do repo da superintendência pode ser escrito por quem tem push na main dela). Binários são baixados
 # a cada job e conferidos por SHA256; pacotes Python com versão fixa num venv novo.
 # Requisitos do runner: curl, unzip, jq, git, python3 com venv (python3-venv no Ubuntu).
 set -euo pipefail

@@ -1,0 +1,28 @@
+# Build e publicação da CLI `falco` (binário único) na Release da tag. Disparado por .github/workflows/cli-release.yml.
+version: 2
+project_name: falco
+
+builds:
+  - id: falco
+    main: ./cli/cmd/falco
+    binary: falco
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    # A versão da CLI é a tag do Falco: os schemas e as superintendências embutidos são os desta tag.
+    ldflags:
+      - -s -w -X github.com/RodrigoPretes/falco/cli/internal/commands.Version={{ .Tag }}
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "falco_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  disable: true

@@ -2,7 +2,7 @@
 # e grava os segredos (variáveis de ambiente) recebidos.
 #
 # DECISÃO CONSCIENTE: os valores dos segredos chegam criptografados (SOPS) no repositório
-# da squad, são descriptografados só dentro da pipeline e ficam no tfstate em texto puro.
+# da superintendência, são descriptografados só dentro da pipeline e ficam no tfstate em texto puro.
 # Por isso o storage de state é tratado como dado sensível (ver CLAUDE.md).
 # Evolução futura possível: trocar `value` por `value_wo` (write-only) para não gravar no state.
 
@@ -23,10 +23,10 @@ data "azurerm_client_config" "current" {}
 
 locals {
   tags = merge(var.tags, {
-    solution    = var.solution
-    environment = var.environment
-    squad       = var.squad
-    managed_by  = "falco"
+    solution         = var.solution
+    environment      = var.environment
+    superintendencia = var.superintendencia
+    managed_by       = "falco"
   })
 }
 

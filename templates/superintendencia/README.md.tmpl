@@ -1,0 +1,36 @@
+# {{.DisplayName}}
+
+Repositório da superintendência **{{.DisplayName}}** no Falco. Aqui não existe Terraform: só JSON declarando
+os recursos. Quem cria é o Falco.
+
+## Estrutura
+
+```
+<solution>/                   # projeto da superintendência (ex.: emprestimos)
+  <hml|prd>/                  # vira o resource group rg-{{.Name}}-<solution>-<ambiente>
+    solution/<solution>.json
+    <tipo>/<nome>.json        # ex.: keyvault/kv-{{.Name}}-emprestimos-hml.json
+.github/workflows/falco.yml   # só chama o workflow reutilizável do Falco
+.sops.yaml                    # chave de criptografia da superintendência
+```
+
+## Como criar um recurso
+
+Pré-requisitos: CLI `falco` (Releases do repositório Falco), `sops`, `az login` e estar no grupo
+`grp-falco-{{.Name}}-devs` (dá acesso à chave de criptografia).
+
+1. `falco` → escolha a solution (ou crie uma nova), o ambiente, o tipo de recurso e responda as perguntas.
+2. Preencha os valores das variáveis de ambiente em `secrets` (onde está `PREENCHA`).
+   O Key Vault só aceita letras, números e hífen no nome do segredo (sem `_`).
+3. Criptografe: `falco encrypt --{{.Name}} <arquivo>.json` (para alterar depois: `falco edit --{{.Name}} <arquivo>`).
+4. `falco validate`, crie uma branch, faça commit e abra PR para a `main`.
+5. O PR roda validação + `terraform plan` em HML e PRD. O resumo de cada plan é comentado no PR.
+6. Depois do merge, o Falco aplica HML e abre uma issue pedindo aprovação de PRD.
+   Um aprovador comenta `aprovado` (ou `rejeitado`) e o apply de PRD segue.
+
+## Regras
+
+- Toda mudança entra por PR: push direto na `main` é recusado pelo Falco (nada é aplicado).
+- Apagar um JSON **não** destrói o recurso — a pipeline barra o PR. Destroy é um fluxo à parte.
+- Nunca commitar segredo sem criptografia: a validação reprova o PR, mas o valor já fica no histórico do Git.
+  Se acontecer, troque o segredo.

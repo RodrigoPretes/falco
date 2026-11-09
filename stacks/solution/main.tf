@@ -1,5 +1,5 @@
 # Stack (root module) do tipo "solution".
-# Os valores chegam do JSON da squad (.parameters) via -var-file gerado pelo scripts/falco-run.sh.
+# Os valores chegam do JSON da superintendência (.parameters) via -var-file gerado pelo scripts/falco-run.sh.
 # Backend parcial: a pipeline passa storage/container/key no `terraform init`.
 
 terraform {
@@ -12,12 +12,21 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "~> 4.0"
     }
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.12"
+    }
   }
 }
 
 provider "azurerm" {
+  # As identidades da pipeline não registram resource providers (não têm permissão na subscription):
+  # o bootstrap-platform.sh registra os que o Falco usa.
+  resource_provider_registrations = "none"
+
   features {}
   # Autenticação via OIDC (workload identity federation) usando ARM_* exportadas pela pipeline.
+  # Apply deste stack roda com a identidade de plataforma; plan, com a da superintendência (Reader).
 }
 
 variable "solution" {
@@ -33,7 +42,12 @@ variable "location" {
   default = "brazilsouth"
 }
 
-variable "squad" {
+variable "superintendencia" {
+  type = string
+}
+
+# Não vem do JSON: a pipeline injeta (config/superintendencias/<sup>.json).
+variable "superintendencia_principal_id" {
   type = string
 }
 
@@ -47,8 +61,10 @@ module "solution" {
   solution    = var.solution
   environment = var.environment
   location    = var.location
-  squad       = var.squad
   tags        = var.tags
+
+  superintendencia              = var.superintendencia
+  superintendencia_principal_id = var.superintendencia_principal_id
 }
 
 output "resource_group_name" {

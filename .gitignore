@@ -7,3 +7,7 @@ plan.json
 *.tfvars
 *.tfvars.json
 crash.log
+
+# CLI
+dist/
+/falco

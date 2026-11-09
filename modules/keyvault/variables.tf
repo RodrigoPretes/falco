@@ -4,7 +4,7 @@ variable "name" {
 }
 
 variable "resource_group_name" {
-  description = "Resource group da solution (rg-<solution>-<environment>)."
+  description = "Resource group da solution (rg-<superintendencia>-<solution>-<environment>)."
   type        = string
 }
 
@@ -16,7 +16,7 @@ variable "environment" {
   type = string
 }
 
-variable "squad" {
+variable "superintendencia" {
   type = string
 }
 

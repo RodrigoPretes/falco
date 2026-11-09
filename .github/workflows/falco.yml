@@ -1,11 +1,11 @@
-# Workflow reutilizável do Falco. Os repositórios das squads NÃO escrevem pipeline:
-# eles só chamam este arquivo numa tag fixa (ver .github/workflows/falco.yml do repo squad-arquitetura).
+# Workflow reutilizável do Falco. Os repositórios das superintendências NÃO escrevem pipeline:
+# eles só chamam este arquivo numa tag fixa (ver templates/superintendencia/.github/workflows/falco.yml).
 #
 #   PR para a main:   validar -> plan HML + plan PRD (resumo comentado no PR)
 #   Merge na main:    validar (+ exige PR) -> apply HML
 #                                          -> aprovação PRD (issue) -> apply PRD
 #
-# Segurança: as identidades Azure das squads só aceitam token OIDC emitido para ESTE workflow nesta tag
+# Segurança: as identidades Azure das superintendências (e a de plataforma) só aceitam token OIDC emitido para ESTE workflow nesta tag
 # (claim job_workflow_ref na credencial federada) — equivalente ao "Required template" do Azure DevOps.
 #
 # A versão da action abaixo (@vX.Y.Z) é sempre a mesma tag deste arquivo: atualizada pelo scripts/release.sh.
@@ -13,8 +13,8 @@ name: falco
 
 on:
   workflow_call: {}
-  # Sem inputs de propósito: a squad não escolhe runner (um runner dela capturaria o token Azure)
-  # nem nome de squad (vem do nome do repositório).
+  # Sem inputs de propósito: a superintendência não escolhe runner (um runner dela capturaria o token Azure)
+  # nem o próprio nome (vem do nome do repositório).
 
 jobs:
   validate:
@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: squad
+          path: repo
           fetch-depth: 0
       - uses: RodrigoPretes/falco/.github/actions/falco@v0.1.0
         with:
@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: squad
+          path: repo
           fetch-depth: 0
       - uses: RodrigoPretes/falco/.github/actions/falco@v0.1.0
         with:
@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: squad
+          path: repo
           fetch-depth: 0
       - uses: RodrigoPretes/falco/.github/actions/falco@v0.1.0
         with:
@@ -89,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: squad
+          path: repo
           fetch-depth: 0
       - uses: RodrigoPretes/falco/.github/actions/falco@v0.1.0
         with:
@@ -109,7 +109,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: squad
+          path: repo
           fetch-depth: 0
       - uses: RodrigoPretes/falco/.github/actions/falco@v0.1.0
         with:

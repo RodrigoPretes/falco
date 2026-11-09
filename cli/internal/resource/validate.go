@@ -1,0 +1,233 @@
+package resource
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/RodrigoPretes/falco/cli/internal/catalog"
+)
+
+// PathRE é a convenção de caminho (igual ao PATH_RE do scripts/falco-run.sh).
+var PathRE = regexp.MustCompile(`^([a-z0-9-]+)/(hml|prd)/([a-z0-9-]+)/([A-Za-z0-9-]+)\.json$`)
+
+// Problem é uma falha de validação de um arquivo.
+type Problem struct {
+	File string
+	Msg  string
+}
+
+func (p Problem) String() string { return p.File + ": " + p.Msg }
+
+// Validator valida arquivos de recurso contra os schemas embutidos.
+type Validator struct {
+	Root             string // raiz do repositório da superintendência
+	Superintendencia *catalog.Superintendencia
+	Types            []catalog.ResourceType
+	compiled         map[string]*jsonschema.Schema
+}
+
+// ResourceFiles lista os arquivos de recurso do repositório: tudo dentro de pastas da raiz que não começam com
+// ".", exceto .gitkeep (mesmo critério do pathspec do falco-run.sh).
+func ResourceFiles(root string) ([]string, error) {
+	var out []string
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		err := filepath.WalkDir(filepath.Join(root, e.Name()), func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || d.Name() == ".gitkeep" {
+				return nil
+			}
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return err
+			}
+			out = append(out, filepath.ToSlash(rel))
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (v *Validator) schema(t catalog.ResourceType) (*jsonschema.Schema, error) {
+	if s, ok := v.compiled[t.Name]; ok {
+		return s, nil
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(t.Schema))
+	if err != nil {
+		return nil, err
+	}
+	url := "https://falco.local/schemas/" + t.Name + ".schema.json"
+	c := jsonschema.NewCompiler()
+	if err := c.AddResource(url, doc); err != nil {
+		return nil, err
+	}
+	s, err := c.Compile(url)
+	if err != nil {
+		return nil, err
+	}
+	if v.compiled == nil {
+		v.compiled = map[string]*jsonschema.Schema{}
+	}
+	v.compiled[t.Name] = s
+	return s, nil
+}
+
+// ValidateFile valida um arquivo (caminho relativo à raiz). Mesmas regras do `falco-run.sh validate`, mais:
+// placeholder não preenchido e chave SOPS de outra superintendência.
+func (v *Validator) ValidateFile(rel string) []Problem {
+	var probs []Problem
+	fail := func(format string, a ...any) { probs = append(probs, Problem{rel, fmt.Sprintf(format, a...)}) }
+
+	m := PathRE.FindStringSubmatch(rel)
+	if m == nil {
+		fail("caminho fora da convenção <solution>/<hml|prd>/<tipo>/<nome>.json")
+		return probs
+	}
+	solution, env, typeName, name := m[1], m[2], m[3], m[4]
+	t, ok := catalog.FindType(v.Types, typeName)
+	if !ok {
+		fail("tipo de recurso '%s' não existe no Falco", typeName)
+		return probs
+	}
+	raw, err := os.ReadFile(filepath.Join(v.Root, rel))
+	if err != nil {
+		fail("%v", err)
+		return probs
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		fail("JSON inválido: %v", err)
+		return probs
+	}
+	sch, err := v.schema(t)
+	if err != nil {
+		fail("schema %s inválido: %v", typeName, err)
+		return probs
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err == nil {
+		if err := sch.Validate(inst); err != nil {
+			fail("não respeita o schema %s.schema.json:\n%v", typeName, err)
+		}
+	}
+
+	params, _ := doc["parameters"].(map[string]any)
+	falco, _ := doc["falco"].(map[string]any)
+	if params["solution"] != solution || params["environment"] != env || falco["resource"] != typeName {
+		fail("solution/environment/resource do JSON não batem com o caminho")
+	}
+	if typeName == "solution" && name != solution {
+		fail("o arquivo de solution deve se chamar %s.json", solution)
+	}
+	if typeName != "solution" && params["name"] != name {
+		fail("parameters.name deve ser igual ao nome do arquivo (%s)", name)
+	}
+	if typeName != "solution" {
+		sol := SolutionFilePath(Context{Solution: solution, Environment: env})
+		if _, err := os.Stat(filepath.Join(v.Root, sol)); err != nil {
+			fail("falta %s (a solution precisa existir no ambiente)", sol)
+		}
+	}
+
+	secrets, _ := params["secrets"].(map[string]any)
+	if len(secrets) == 0 {
+		return probs
+	}
+	if pending := PendingSecrets(secrets); len(pending) > 0 {
+		fail("segredos sem valor (%s): preencha antes de criptografar", strings.Join(pending, ", "))
+	}
+	sopsMeta, hasSops := doc["sops"].(map[string]any)
+	if !hasSops || !allEncrypted(secrets) {
+		sup := "<superintendencia>"
+		if v.Superintendencia != nil {
+			sup = v.Superintendencia.Name
+		}
+		fail("há segredos sem criptografia. Rode 'falco encrypt --%s %s' antes de commitar.", sup, rel)
+		return probs
+	}
+	if v.Superintendencia != nil && v.Superintendencia.SopsKeyURL != "" {
+		want := KeyName(v.Superintendencia.SopsKeyURL)
+		if got := sopsKeyNames(sopsMeta); len(got) > 0 && !contains(got, want) {
+			fail("criptografado com a chave %s, mas a pipeline de %s só descriptografa com a chave %s",
+				strings.Join(got, ","), v.Superintendencia.Name, want)
+		}
+	}
+	return probs
+}
+
+// PendingSecrets devolve os nomes dos segredos ainda com placeholder ou vazios (ordenados).
+func PendingSecrets(secrets map[string]any) []string {
+	var out []string
+	for k, val := range secrets {
+		s, _ := val.(string)
+		if strings.TrimSpace(s) == "" || s == Placeholder {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func allEncrypted(secrets map[string]any) bool {
+	for _, val := range secrets {
+		s, _ := val.(string)
+		if !strings.HasPrefix(s, "ENC[") {
+			return false
+		}
+	}
+	return true
+}
+
+// KeyName extrai o nome da chave de uma URL de chave do Key Vault (https://<kv>.vault.azure.net/keys/<nome>/<versão>).
+func KeyName(keyURL string) string {
+	parts := strings.Split(strings.TrimSuffix(keyURL, "/"), "/")
+	for i, p := range parts {
+		if p == "keys" && i+1 < len(parts) {
+			return parts[i+1]
+		}
+	}
+	return ""
+}
+
+func sopsKeyNames(meta map[string]any) []string {
+	var out []string
+	list, _ := meta["azure_kv"].([]any)
+	for _, item := range list {
+		if m, ok := item.(map[string]any); ok {
+			if n, ok := m["name"].(string); ok {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}

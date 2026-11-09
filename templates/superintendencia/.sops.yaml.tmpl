@@ -1,0 +1,10 @@
+# Configuração do SOPS da superintendência {{.DisplayName}} (usada pelo `sops edit`; o `falco encrypt --{{.Name}}`
+# passa a chave explicitamente).
+# - Só os valores dentro de "secrets" são criptografados; o resto do JSON fica legível para o review do PR.
+# - A chave é da superintendência, guardada no Key Vault central do Falco (a chave privada nunca sai do Azure).
+# - Para editar um arquivo já criptografado use `falco edit --{{.Name}} <arquivo>`: editar "na mão" quebra o MAC
+#   e a pipeline não consegue descriptografar.
+creation_rules:
+  - path_regex: ^[a-z][a-z0-9-]*/(hml|prd)/.*\.json$
+    encrypted_regex: ^secrets$
+    azure_keyvault: {{.SopsKeyURL}}

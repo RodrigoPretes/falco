@@ -1,5 +1,5 @@
 variable "solution" {
-  description = "Nome da solution (vira o resource group rg-<solution>-<environment>)."
+  description = "Nome da solution/projeto (vira o resource group rg-<superintendencia>-<solution>-<environment>)."
   type        = string
 }
 
@@ -18,8 +18,13 @@ variable "location" {
   default     = "brazilsouth"
 }
 
-variable "squad" {
-  description = "Squad dona do recurso (injetada pela pipeline via TF_VAR_squad)."
+variable "superintendencia" {
+  description = "Superintendência dona do recurso (injetada pela pipeline via TF_VAR_superintendencia)."
+  type        = string
+}
+
+variable "superintendencia_principal_id" {
+  description = "Object ID da identidade da pipeline da superintendência no ambiente (TF_VAR_superintendencia_principal_id)."
   type        = string
 }
 

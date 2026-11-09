@@ -1,0 +1,81 @@
+package commands
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/RodrigoPretes/falco/cli/internal/catalog"
+	"github.com/RodrigoPretes/falco/cli/internal/resource"
+)
+
+func (a *app) newCmd() *cobra.Command {
+	var solution, env, name string
+	var sets []string
+	var typeNames []string
+	for _, t := range a.types {
+		typeNames = append(typeNames, t.Name)
+	}
+	cmd := &cobra.Command{
+		Use:   "new [tipo]",
+		Short: "Cria o JSON de um recurso (sem argumentos: modo interativo)",
+		Long: "Cria <solution>/<ambiente>/<tipo>/<nome>.json (e o JSON da solution, se ela ainda não existir no ambiente).\n\n" +
+			"Tipos: " + strings.Join(typeNames, ", ") + "\n\n" +
+			"Exemplo:\n  falco new keyvault --solution emprestimos --env hml --name kv-credito-emprest-hml \\\n" +
+			"    --set secrets=DB-PASSWORD,API-KEY --set sku_name=standard",
+		Args:      cobra.MaximumNArgs(1),
+		ValidArgs: typeNames,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return a.runWizard(cmd)
+			}
+			t, ok := catalog.FindType(a.types, args[0])
+			if !ok {
+				return fmt.Errorf("tipo '%s' não existe (tipos: %s)", args[0], strings.Join(typeNames, ", "))
+			}
+			solType, _ := catalog.FindType(a.types, "solution")
+			rc, err := a.repoContext()
+			if err != nil {
+				return err
+			}
+			a.warnUnknown(rc)
+			a.warnVersion(rc)
+
+			if solution == "" || env == "" {
+				return fmt.Errorf("informe --solution e --env (ou rode sem argumentos para o modo interativo)")
+			}
+			if env != "hml" && env != "prd" {
+				return fmt.Errorf("--env deve ser hml ou prd")
+			}
+			solField, _ := solType.Field(catalog.FieldSolution)
+			if _, err := resource.ParseValue(solField, solution); err != nil {
+				return err
+			}
+			ctx := resource.Context{Superintendencia: rc.sup.Name, Solution: solution, Environment: env}
+			if f, ok := t.Field(catalog.FieldName); ok {
+				if name == "" {
+					name = resource.Suggest(f, ctx)
+				}
+				if _, err := resource.ParseValue(f, name); err != nil {
+					return err
+				}
+			}
+			values := resource.Defaults(t)
+			for _, s := range sets {
+				if err := resource.ApplySet(t, values, s); err != nil {
+					return err
+				}
+			}
+			if missing := resource.MissingRequired(t, name, values); len(missing) > 0 {
+				return fmt.Errorf("faltam parâmetros obrigatórios: %s (use --set)", strings.Join(missing, ", "))
+			}
+			return a.write(cmd, rc, resource.Request{Ctx: ctx, Type: t, SolutionType: solType, Name: name, Values: values})
+		},
+	}
+	cmd.Flags().StringVar(&solution, "solution", "", "solution/projeto (ex.: emprestimos)")
+	cmd.Flags().StringVar(&env, "env", "", "ambiente: hml ou prd")
+	cmd.Flags().StringVar(&name, "name", "", "nome do recurso (padrão: sugestão pela convenção)")
+	cmd.Flags().StringArrayVar(&sets, "set", nil, "parâmetro chave=valor (repetível; objetos: secrets.NOME=valor, tags.k=v)")
+	return cmd
+}

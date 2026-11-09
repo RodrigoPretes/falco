@@ -4,8 +4,9 @@
 # do `uses:` precisa ser a mesma da release. Este script ajusta, commita, cria a tag anotada e publica.
 #
 # Uso: scripts/release.sh vX.Y.Z
-# Depois: para cada squad que for migrar, FALCO_REF=refs/tags/vX.Y.Z scripts/bootstrap/onboard-squad.sh <squad> identity
-#         e trocar o @vX.Y.Z no .github/workflows/falco.yml do repo da squad (via PR).
+# Depois: para cada superintendência que for migrar, FALCO_REF=refs/tags/vX.Y.Z scripts/bootstrap/onboard.sh <sup> identity
+#         e trocar o @vX.Y.Z no .github/workflows/falco.yml do repo da superintendência (via PR).
+# A tag também dispara o build da CLI (.github/workflows/cli-release.yml), que publica os binários na Release.
 set -euo pipefail
 
 VERSION="${1:?uso: release.sh vX.Y.Z}"

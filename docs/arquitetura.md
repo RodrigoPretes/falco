@@ -2,14 +2,14 @@
 
 ```mermaid
 flowchart LR
-    subgraph DEV["Máquina do dev da squad"]
-        CLI["falco (CLI)<br/>solution → ambiente → recurso"]
-        JSON["JSON do recurso<br/>solutions/sol/env/tipo/nome.json"]
-        SOPS["sops encrypt<br/>chave da squad"]
+    subgraph DEV["Máquina do dev da superintendência"]
+        CLI["falco (CLI)<br/>solution → ambiente → recurso → perguntas"]
+        JSON["JSON do recurso<br/>solution/env/tipo/nome.json"]
+        SOPS["falco encrypt --&lt;sup&gt;<br/>chave da superintendência"]
         CLI --> JSON --> SOPS
     end
 
-    subgraph SQ["GitHub · RodrigoPretes/squad-&lt;nome&gt; (privado)"]
+    subgraph SQ["GitHub · RodrigoPretes/&lt;sup&gt; (privado)<br/>financeiro · credito · estrategia"]
         REPO["branch → PR para main"]
         PIPE[".github/workflows/falco.yml<br/>uses: falco.yml@vX.Y.Z"]
     end
@@ -45,16 +45,20 @@ flowchart LR
     RUN --> MAIN
 
     subgraph AZ["Azure"]
-        MI["id-falco-&lt;squad&gt;-&lt;env&gt;<br/>OIDC preso ao job_workflow_ref"]
-        RG["rg-sol-env<br/>Key Vault, ..."]
+        PL["id-falco-platform-&lt;env&gt;<br/>só cria RG + dá permissão nele"]
+        MI["id-falco-&lt;sup&gt;-&lt;env&gt;<br/>Reader na subscription<br/>Contributor só nos RGs dela"]
+        RG["rg-&lt;sup&gt;-&lt;solution&gt;-&lt;env&gt;<br/>Key Vault, ..."]
         ST["tfstate HML / PRD<br/>(contém segredos)"]
-        KV["kv-falco-keys<br/>chave SOPS por squad"]
+        KV["kv-falco-keys<br/>uma chave por superintendência"]
     end
 
+    AH --> PL
+    AP --> PL
     AH --> MI
     AP --> MI
     P --> MI
-    MI --> RG
+    PL -->|stack solution| RG
+    MI -->|demais stacks| RG
     MI -.-> ST
     RUN -.descriptografa.-> KV
 ```
@@ -63,12 +67,38 @@ flowchart LR
 
 | Peça | Onde mora | Dono |
 |---|---|---|
-| Módulos, stacks, schemas, policies, runner, workflow reutilizável | `RodrigoPretes/falco` | Plataforma |
-| Identidades por squad/ambiente, aprovadores de PRD | Azure (`rg-falco-core`) + `config/squads/` no Falco | Plataforma + Segurança |
-| Declaração dos recursos (JSON) | `RodrigoPretes/squad-<nome>` | Squad |
-| Chaves de criptografia | `kv-falco-keys`, uma chave por squad | Plataforma (acesso por squad) |
+| Módulos, stacks, schemas, policies, runner, workflow reutilizável, CLI | `RodrigoPretes/falco` | Plataforma |
+| Identidades (plataforma e por superintendência/ambiente), aprovadores de PRD | Azure (`rg-falco-core`) + `config/` no Falco | Plataforma + Segurança |
+| Declaração dos recursos (JSON) | `RodrigoPretes/<sup>` (`financeiro`, `credito`, `estrategia`) | Superintendência |
+| Chaves de criptografia | `kv-falco-keys`, uma chave por superintendência; devs via `grp-falco-<sup>-devs` | Plataforma |
+
+## Nomes
+
+| Coisa | Convenção | Exemplo |
+|---|---|---|
+| Repositório | `<sup>` | `RodrigoPretes/credito` |
+| JSON | `<solution>/<env>/<tipo>/<nome>.json` | `emprestimos/hml/keyvault/kv-credito-emprestim-hml.json` |
+| Resource group | `rg-<sup>-<solution>-<env>` | `rg-credito-emprestimos-hml` |
+| Identidade da pipeline | `id-falco-<sup>-<env>` | `id-falco-credito-hml` |
+| Chave SOPS | `<sup>` em `kv-falco-keys` | `credito` |
+| Grupo de devs | `grp-falco-<sup>-devs` | `grp-falco-credito-devs` |
+| State | `<sup>/<solution>/<env>/<tipo>/<nome>.tfstate` | `credito/emprestimos/hml/keyvault/kv-credito-emprestim-hml.tfstate` |
+
+## Isolamento entre superintendências
+
+- A identidade de uma superintendência **não tem escrita na subscription**: só *Reader* (para o plan).
+- Quem cria o resource group de uma solution é a identidade de plataforma (`id-falco-platform-<env>`), no apply do
+  stack `solution`, e ela só consegue: criar/ler resource groups (custom role *Falco Solution Creator*), atribuir
+  *Contributor* e *RBAC Administrator* às identidades das superintendências (condição ABAC) e gravar states
+  `*/solution/*`. Credencial federada só na `main` dos repos das superintendências, no workflow do Falco na tag.
+- O stack `solution` dá à identidade da superintendência *Contributor* e *RBAC Administrator* (condicionado às roles
+  de segredo do Key Vault) **só no RG da solution**. O nome do RG leva a superintendência (vem do nome do repo,
+  não do JSON), então Crédito não consegue apontar para um RG de Financeiro.
+- State: cada identidade só lê/grava blobs sob `<sup>/` (ABAC). Chave SOPS: cada identidade e cada grupo de devs só
+  usa a própria chave.
+- Risco residual aceito: a identidade de plataforma poderia atribuir *Contributor* em qualquer escopo às identidades
+  das superintendências; ela só é usada pelo código do Falco na tag (credencial federada presa ao `job_workflow_ref`).
 
 ## State
 
-Um state por arquivo JSON:
-`<squad>/<solution>/<ambiente>/<tipo>/<nome>.tfstate`, em storages separados para HML e PRD.
+Um state por arquivo JSON, em storages separados para HML e PRD (contêm os segredos em texto puro: tratados como sensíveis).

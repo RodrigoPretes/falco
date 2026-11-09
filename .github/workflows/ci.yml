@@ -1,4 +1,4 @@
-# CI do próprio repositório Falco: formato e validade do Terraform e sintaxe/lint dos scripts.
+# CI do próprio repositório Falco: Terraform (fmt/validate), scripts (shellcheck) e CLI (gofmt/vet/test).
 name: ci
 
 on:
@@ -37,3 +37,17 @@ jobs:
           mapfile -t files < <(git ls-files '*.sh')
           for f in "${files[@]}"; do bash -n "$f"; done
           shellcheck -S warning "${files[@]}"
+
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      - run: go test ./...
+      - name: build
+        run: go build -o /dev/null ./cli/cmd/falco

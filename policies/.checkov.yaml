@@ -1,5 +1,5 @@
 # Policy-as-code aplicada sobre o JSON do terraform plan (stage de plan no PR).
-# Começa em soft-fail para o time calibrar as regras sem travar as squads.
+# Começa em soft-fail para o time calibrar as regras sem travar as superintendências.
 # Quando estabilizar: soft-fail: false e liste as exceções aceitas em skip-check.
 framework:
   - terraform_plan

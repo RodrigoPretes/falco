@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Infra base do Falco (roda UMA vez, por alguém da plataforma, fora do fluxo das squads).
+# Infra base do Falco (roda UMA vez, por alguém da plataforma, fora do fluxo das superintendências).
 # Idempotente: pode rodar de novo sem quebrar nada.
 #
 # Cria:
 #   rg-falco-tfstate-<env> + stfalcotfstate<env> (container "tfstate")  -> backend do Terraform por ambiente
-#   rg-falco-core + kv-falco-keys                                         -> chaves SOPS (uma por squad)
+#   rg-falco-core + kv-falco-keys                                         -> chaves SOPS (uma por superintendência)
+#   id-falco-platform-<env> + custom role "Falco Solution Creator"        -> cria os RGs das solutions (isolamento)
+#   config/platform.json                                                  -> client IDs da identidade de plataforma
 #   lock ReadOnly nesses resource groups (ver lib.sh)
 #
 # Uso: bootstrap-platform.sh            (usa a subscription atual do `az`)
@@ -13,8 +15,7 @@ set -euo pipefail
 
 LOCATION="${FALCO_LOCATION:-brazilsouth}"
 read -r -a ENVS <<< "${FALCO_ENVS:-hml prd}"
-CORE_RG="rg-falco-core"
-KEYS_KV="kv-falco-keys"
+FALCO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -25,21 +26,14 @@ echo "Subscription: $SUB_ID | executor: $ME | região: $LOCATION"
 
 tags=(managed_by=falco-bootstrap component=falco-platform)
 
-# Resource providers usados pelo Falco (bootstrap e recursos das squads). Subscription nova vem sem eles.
+# Resource providers usados pelo Falco (bootstrap e recursos das superintendências). Subscription nova vem sem eles.
+# As stacks usam resource_provider_registrations = "none": tipo novo que precise de outro provider entra nesta lista.
 for ns in Microsoft.Storage Microsoft.KeyVault Microsoft.ManagedIdentity; do
   if [[ "$(az provider show -n "$ns" --query registrationState -o tsv)" != "Registered" ]]; then
     echo "Registrando provider $ns..."
     az provider register -n "$ns" --wait -o none
   fi
 done
-
-assign() { # $1 = role, $2 = scope, $3 = principal object id, $4 = tipo (User|ServicePrincipal)
-  if [[ -z "$(az role assignment list --assignee-object-id "$3" --role "$1" --scope "$2" --query '[0].id' -o tsv)" ]]; then
-    az role assignment create --assignee-object-id "$3" --assignee-principal-type "$4" \
-      --role "$1" --scope "$2" -o none
-    echo "  + $1"
-  fi
-}
 
 platform_unlock
 trap platform_lock EXIT   # relock mesmo se algo falhar no meio
@@ -66,7 +60,7 @@ for env in "${ENVS[@]}"; do
   # Container pelo plano de controle (não depende de role de dados nem de shared key).
   az storage container-rm create --storage-account "$sa" -g "$rg" -n tfstate --public-access off -o none
 
-  # Quem roda o bootstrap pode inspecionar os states (diagnóstico). As SCs das squads recebem acesso no onboard.
+  # Quem roda o bootstrap pode inspecionar os states (diagnóstico). As identidades das superintendências recebem acesso no onboard.
   assign "Storage Blob Data Contributor" "$(az storage account show -n "$sa" -g "$rg" --query id -o tsv)" "$ME" User
 done
 
@@ -78,8 +72,56 @@ if ! az keyvault show -n "$KEYS_KV" -g "$CORE_RG" -o none 2>/dev/null; then
     --enable-rbac-authorization true --enable-purge-protection true --retention-days 90 \
     --tags "${tags[@]}" -o none
 fi
-# Plataforma cria/rotaciona as chaves das squads.
+# Plataforma cria/rotaciona as chaves das superintendências.
 assign "Key Vault Crypto Officer" "$(az keyvault show -n "$KEYS_KV" -g "$CORE_RG" --query id -o tsv)" "$ME" User
+
+# ------------------------------------------------------------------ identidade de plataforma (isolamento)
+# As identidades das superintendências NÃO têm escrita na subscription (só Reader). Quem cria o resource group de
+# uma solution é a identidade de plataforma, no apply do stack "solution", e ela só consegue:
+#   - criar/ler resource groups (custom role abaixo) e ler a subscription (Reader);
+#   - atribuir Contributor / RBAC Administrator às identidades das superintendências (condição em lib.sh);
+#   - ler/gravar states de solution (*/solution/*) no storage de state.
+# Credenciais federadas: só a main dos repos das superintendências, no workflow do Falco na tag (onboard.sh identity).
+echo "== custom role \"$PLATFORM_ROLE_NAME\""
+role_json="$(jq -n --arg n "$PLATFORM_ROLE_NAME" --arg s "/subscriptions/$SUB_ID" '{
+  Name: $n,
+  IsCustom: true,
+  Description: "Falco: cria resource groups das solutions (usada só pela identidade id-falco-platform-<env>).",
+  Actions: ["Microsoft.Resources/subscriptions/resourceGroups/read", "Microsoft.Resources/subscriptions/resourceGroups/write"],
+  NotActions: [], DataActions: [], NotDataActions: [],
+  AssignableScopes: [$s]
+}')"
+if [[ -z "$(az role definition list --custom-role-only true --name "$PLATFORM_ROLE_NAME" --query '[0].name' -o tsv)" ]]; then
+  az role definition create --role-definition "$role_json" -o none
+  echo "  + criada"
+  sleep 30   # replicação da role antes do assignment
+else
+  role_id="$(az role definition list --custom-role-only true --name "$PLATFORM_ROLE_NAME" --query '[0].id' -o tsv)"
+  az role definition update --role-definition "$(jq --arg id "$role_id" '. + {id: $id}' <<< "$role_json")" -o none
+  echo "  = atualizada"
+fi
+
+platform_json="{}"
+for env in "${ENVS[@]}"; do
+  id_name="$PLATFORM_ID_PREFIX-$env"
+  echo "== identidade $id_name"
+  if ! az identity show -n "$id_name" -g "$CORE_RG" -o none 2>/dev/null; then
+    az identity create -n "$id_name" -g "$CORE_RG" -l "$LOCATION" \
+      --tags "${tags[@]}" environment="$env" -o none
+    echo "  + criada"
+    sleep 20   # replicação no Entra ID antes do role assignment
+  fi
+  pid="$(az identity show -n "$id_name" -g "$CORE_RG" --query principalId -o tsv)"
+  cid="$(az identity show -n "$id_name" -g "$CORE_RG" --query clientId -o tsv)"
+  assign "Reader" "/subscriptions/$SUB_ID" "$pid" ServicePrincipal
+  assign "$PLATFORM_ROLE_NAME" "/subscriptions/$SUB_ID" "$pid" ServicePrincipal
+  sa_id="$(az storage account show -n "stfalcotfstate$env" -g "rg-falco-tfstate-$env" --query id -o tsv)"
+  assign "Storage Blob Data Contributor" "$sa_id" "$pid" ServicePrincipal "$(state_condition StringLike '*/solution/*')"
+  platform_rbac_sync "$env" "$SUB_ID"
+  platform_json="$(jq -c --arg e "$env" --arg c "$cid" --arg p "$pid" '.environments[$e] = {client_id: $c, principal_id: $p}' <<< "$platform_json")"
+done
+jq . <<< "$platform_json" > "$FALCO_DIR/config/platform.json"
+echo "== gravado config/platform.json (commitar no repo falco)"
 
 echo
 echo "Pronto. Backends: $(printf 'stfalcotfstate%s ' "${ENVS[@]}")| chaves: https://$KEYS_KV.vault.azure.net"

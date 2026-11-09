@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Gate de aprovação de um ambiente (hoje: PRD).
 # Repo privado no plano Free do GitHub não tem Environments com required reviewers, então o Falco faz o gate:
-# abre uma issue no repo da squad e espera um comentário "aprovado" (ou "rejeitado") de um aprovador.
-# Os aprovadores vêm de config/squads/<squad>.json no repositório Falco — a squad não consegue alterá-los.
+# abre uma issue no repo da superintendência e espera um comentário "aprovado" (ou "rejeitado") de um aprovador.
+# Os aprovadores vêm de config/superintendencias/<sup>.json no repositório Falco — a superintendência não consegue alterá-los.
 #
-# Variáveis: GH_TOKEN, FALCO_ENV, FALCO_DIR, FALCO_SQUAD_CONFIG, SQUAD_DIR, FALCO_BASE_REF, FALCO_SQUAD
+# Variáveis: GH_TOKEN, FALCO_ENV, FALCO_DIR, FALCO_SUP_CONFIG, SUP_DIR, FALCO_BASE_REF, FALCO_SUPERINTENDENCIA
 #            FALCO_APPROVAL_TIMEOUT_MIN (padrão 60), FALCO_APPROVAL_POLL_SEC (padrão 20)
 set -euo pipefail
 
 timeout_min="${FALCO_APPROVAL_TIMEOUT_MIN:-60}"
 poll="${FALCO_APPROVAL_POLL_SEC:-20}"
-mapfile -t approvers < <(jq -r --arg e "$FALCO_ENV" '.approvers[$e][]? // empty' "$FALCO_SQUAD_CONFIG")
-(( ${#approvers[@]} > 0 )) || { echo "::error::nenhum aprovador para $FALCO_ENV em $FALCO_SQUAD_CONFIG"; exit 1; }
+mapfile -t approvers < <(jq -r --arg e "$FALCO_ENV" '.approvers[$e][]? // empty' "$FALCO_SUP_CONFIG")
+(( ${#approvers[@]} > 0 )) || { echo "::error::nenhum aprovador para $FALCO_ENV em $FALCO_SUP_CONFIG"; exit 1; }
 
 files="$(bash "$FALCO_DIR/scripts/falco-run.sh" changed "$FALCO_ENV")"
 run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

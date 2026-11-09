@@ -1,5 +1,5 @@
 # Stack (root module) do tipo "keyvault".
-# Depende da solution existir (rg-<solution>-<environment>). O falco-run.sh processa
+# Depende da solution existir (rg-<superintendencia>-<solution>-<environment>). O falco-run.sh processa
 # "solution" antes dos demais tipos, então um mesmo PR pode criar os dois.
 
 terraform {
@@ -20,6 +20,10 @@ terraform {
 }
 
 provider "azurerm" {
+  # As identidades da pipeline não registram resource providers (não têm permissão na subscription):
+  # o bootstrap-platform.sh registra os que o Falco usa.
+  resource_provider_registrations = "none"
+
   features {
     key_vault {
       # Não apagar definitivamente nem tentar recuperar cofres automaticamente.
@@ -46,7 +50,7 @@ variable "location" {
   default = "brazilsouth"
 }
 
-variable "squad" {
+variable "superintendencia" {
   type = string
 }
 
@@ -79,10 +83,10 @@ variable "tags" {
 module "keyvault" {
   source                        = "../../modules/keyvault"
   name                          = var.name
-  resource_group_name           = "rg-${var.solution}-${var.environment}"
+  resource_group_name           = "rg-${var.superintendencia}-${var.solution}-${var.environment}"
   solution                      = var.solution
   environment                   = var.environment
-  squad                         = var.squad
+  superintendencia              = var.superintendencia
   location                      = var.location
   sku_name                      = var.sku_name
   public_network_access_enabled = var.public_network_access_enabled

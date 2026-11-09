@@ -1,0 +1,23 @@
+# Pipeline do repositório da superintendência {{.DisplayName}}. NÃO tem lógica: só chama o workflow reutilizável do Falco.
+# Tudo que roda (validação, plan, apply, aprovação de PRD) vem do repositório Falco, na versão fixada em `uses`.
+# As identidades Azure desta superintendência só aceitam tokens emitidos para esse workflow nessa versão.
+name: falco
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["*/hml/**", "*/prd/**"]
+  push:
+    branches: [main]
+    paths: ["*/hml/**", "*/prd/**"]
+
+# Teto de permissões; cada job do Falco usa só o que precisa.
+permissions:
+  contents: read
+  id-token: write        # OIDC para o Azure (plan/apply)
+  pull-requests: write   # comentário com o plan no PR
+  issues: write          # issue de aprovação de PRD
+
+jobs:
+  falco:
+    uses: {{.Owner}}/falco/.github/workflows/falco.yml@{{.FalcoVersion}}
