@@ -11,6 +11,7 @@ os recursos. Quem cria é o Falco.
     solution/<solution>.json
     <tipo>/<nome>.json        # ex.: keyvault/kv-{{.Name}}-emprestimos-hml.json
 .github/workflows/falco.yml   # só chama o workflow reutilizável do Falco
+.github/falco.png             # mascote usado nas mensagens do Falco no PR
 .sops.yaml                    # chave de criptografia da superintendência
 .gitignore                    # *.secrets.json (variáveis em texto puro) nunca vão para o Git
 ```
@@ -28,13 +29,30 @@ Pré-requisitos: CLI `falco` (Releases do repositório Falco), `sops`, `az login
    `.secrets.json`. Para mudar as variáveis depois: `falco secrets --{{.Name}} <arquivo>` (recria o arquivo com os
    valores atuais), edite e rode o `encrypt` de novo.
 4. `falco validate`, crie uma branch, faça commit e abra PR para a `main`.
-5. O PR roda validação + `terraform plan` em HML e PRD. O resumo de cada plan é comentado no PR.
-6. Depois do merge, o Falco aplica HML e abre uma issue pedindo aprovação de PRD.
-   Um aprovador comenta `aprovado` (ou `rejeitado`) e o apply de PRD segue.
+5. O PR roda validação + `terraform plan` em HML e PRD. O Falco deixa **uma mensagem no PR** dizendo se deu
+   certo, o que precisa corrigir (se algo falhou) e o próximo passo. A cada push no branch ela é atualizada.
+6. Se o PR altera PRD, um aprovador de PRD aprova o PR (*Review changes → Approve*).
+7. Com o plan verde, **o autor do PR comenta `falco apply`**. O Falco aplica em HML, depois em PRD e, se tudo der
+   certo, faz o merge e apaga o branch. Se falhar, o PR continua aberto: corrija no branch e comente de novo.
+
+## Como aplicar (`falco apply`)
+
+| Situação | O que o Falco faz |
+|---|---|
+| Plan verde, PR em dia com a `main` | aplica HML → PRD, faz o merge e comenta o resultado |
+| A `main` andou depois do seu branch | recusa: clique em *Update branch*, espere o plan e comente de novo |
+| Plan ainda rodando ou vermelho | recusa e diz o motivo |
+| Altera PRD sem aprovação | recusa e diz quem pode aprovar |
+| Quem comentou não é o autor do PR | recusa |
+| O apply falhou | o PR fica aberto; o que já foi aplicado aparece como *sem mudanças* na próxima vez |
+
+Fazer o merge pelo botão do PR continua funcionando: aí o Falco aplica HML depois do merge e abre uma issue
+pedindo aprovação de PRD (um aprovador comenta `aprovado` ou `rejeitado`).
 
 ## Regras
 
 - Toda mudança entra por PR: push direto na `main` é recusado pelo Falco (nada é aplicado).
+- Prefira `falco apply` ao botão de merge: o apply acontece antes, e a `main` só recebe o que já foi aplicado.
 - Apagar um JSON **não** destrói o recurso — a pipeline barra o PR. Destroy é um fluxo à parte.
 - Nunca commitar segredo sem criptografia: a validação reprova o PR, mas o valor já fica no histórico do Git.
   Se acontecer, troque o segredo.

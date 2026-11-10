@@ -1,0 +1,1 @@
+{"file":"pix/hml/keyvault/kv-credito-pix-hml.json","env":"hml","status":"error","error":"há segredos sem criptografia SOPS. Rode 'falco encrypt --credito pix/hml/keyvault/kv-credito-pix-hml.json' antes de commitar (e troque os valores: já estão no histórico)."}

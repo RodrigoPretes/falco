@@ -17,6 +17,8 @@
 #   FALCO_BASE_REF   ref para o diff (padrão: HEAD^1). A action do Falco passa: PR -> HEAD^1 (merge commit),
 #                    push na main -> github.event.before (exatamente o que o push trouxe)
 #   FALCO_SUMMARY    arquivo do resumo em Markdown (padrão: $RUNNER_TEMP/falco-summary-<ação>-<env>.md)
+#   FALCO_RESULTS    resultado por arquivo em JSON Lines, para a mensagem no PR (scripts/gh/report.sh)
+#                    (padrão: $FALCO_OUT_DIR/results-<ação>-<env>.jsonl; FALCO_OUT_DIR padrão: $RUNNER_TEMP/falco-out)
 #   FALCO_TFSTATE_RG / FALCO_TFSTATE_SA / FALCO_TFSTATE_CONTAINER   backend do ambiente (plan/apply)
 #   ARM_* / login do az   autenticação OIDC já feita pela action (plan/apply)
 #
@@ -46,12 +48,58 @@ PATHSPEC=(':(glob)*/**' ':(exclude,glob).*/**' ':(exclude,glob)**/.gitkeep')
 
 FAILED=0
 SUMMARY="${FALCO_SUMMARY:-${RUNNER_TEMP:-/tmp}/falco-summary-${ACTION}-${ENV_FILTER:-all}.md}"
-: > "$SUMMARY"
+# Resultado estruturado (uma linha JSON por arquivo/erro), lido pelo scripts/gh/report.sh para a mensagem no PR.
+RESULTS="${FALCO_RESULTS:-${FALCO_OUT_DIR:-${RUNNER_TEMP:-/tmp}/falco-out}/results-${ACTION}-${ENV_FILTER:-all}.jsonl}"
+if [[ "$ACTION" != "changed" ]]; then
+  : > "$SUMMARY"
+  mkdir -p "$(dirname "$RESULTS")"
+  : > "$RESULTS"
+fi
+ERRORS=0   # quantidade de erros registrados (para saber se um arquivo passou)
 
 # Formato de anotações do GitHub Actions (em terminal local aparecem como texto normal).
 section() { echo "=== $*"; }
-fail()    { echo "::error::$*"; FAILED=1; }
 note()    { echo "$*" >> "$SUMMARY"; }
+
+# result <arquivo> <status> [erro] [detalhe] [json extra]
+#   status: ok (validado) | no-changes | changes (plan) | applied | error
+result() {
+  local env="" extra="${5:-}"
+  [[ -n "$extra" ]] || extra='{}'
+  [[ "$1" =~ ^[^/]+/(hml|prd)/ ]] && env="${BASH_REMATCH[1]}"
+  jq -nc --arg file "$1" --arg env "$env" --arg status "$2" --arg error "${3:-}" --arg detail "${4:-}" \
+    --argjson extra "$extra" \
+    '{file: $file, env: $env, status: $status}
+     + (if $error != "" then {error: $error} else {} end)
+     + (if $detail != "" then {detail: $detail} else {} end) + $extra' >> "$RESULTS"
+}
+
+# fail <arquivo> <mensagem> [detalhe]: anotação de erro no job + linha "error" no resultado.
+fail() {
+  echo "::error::$1: $2"
+  [[ -n "${3:-}" ]] && echo "$3"
+  result "$1" error "$2" "${3:-}"
+  FAILED=1
+  ERRORS=$((ERRORS + 1))
+}
+
+# Trecho útil de um log do terraform: a partir do primeiro "Error:" (ou o fim do log).
+tf_error() { # $1 = log
+  local out
+  out=$(sed -n '/Error:/,$p' "$1" | head -n 40)
+  [[ -n "$out" ]] || out=$(tail -n 25 "$1")
+  printf '%s' "$out"
+}
+
+# Contagens do plan a partir do JSON do terraform show (create/update/delete/replace + endereços destruídos).
+plan_counts() { # $1 = plan.json
+  jq -c '[.resource_changes[]? | .change.actions] as $a
+    | {add:      ([$a[] | select(. == ["create"])] | length),
+       change:   ([$a[] | select(. == ["update"])] | length),
+       destroy:  ([$a[] | select(. == ["delete"])] | length),
+       replace:  ([$a[] | select(index("create") and index("delete"))] | length),
+       destroyed: [.resource_changes[]? | select(.change.actions | index("delete")) | .address]}' "$1"
+}
 
 case "$ACTION" in
   validate) ;;
@@ -79,26 +127,28 @@ changed_in_env() { # JSONs adicionados/modificados no ambiente $ENV_FILTER
 validate_file() {
   local f="$1" path="$SUP_DIR/$1"
   if [[ "$f" == *.secrets.json ]]; then
-    fail "$f: arquivo de variáveis em TEXTO PURO no Git. Remova do repositório e TROQUE os valores (já estão no histórico). O falco encrypt apaga esse arquivo; ele fica no .gitignore."
+    fail "$f" "arquivo de variáveis em TEXTO PURO no Git. Remova do repositório e TROQUE os valores (já estão no histórico). O falco encrypt apaga esse arquivo; ele fica no .gitignore."
     return
   fi
   if [[ ! "$f" =~ $PATH_RE ]]; then
-    fail "$f: caminho fora da convenção <solution>/<hml|prd>/<tipo>/<nome>.json"
+    fail "$f" "caminho fora da convenção <solution>/<hml|prd>/<tipo>/<nome>.json (nome só com letras, números e hífen)"
     return
   fi
   local solution="${BASH_REMATCH[1]}" env="${BASH_REMATCH[2]}" type="${BASH_REMATCH[3]}" name="${BASH_REMATCH[4]}"
   local schema="$FALCO_DIR/schemas/$type.schema.json"
 
   if [[ ! -f "$schema" || ! -d "$FALCO_DIR/stacks/$type" ]]; then
-    fail "$f: tipo de recurso '$type' não existe no Falco"
+    fail "$f" "tipo de recurso '$type' não existe no Falco. Gere o arquivo com a CLI falco."
     return
   fi
   if ! jq empty "$path" 2>/dev/null; then
-    fail "$f: JSON inválido"
+    fail "$f" "JSON inválido (erro de sintaxe)" "$(jq empty "$path" 2>&1 | head -n 5)"
     return
   fi
-  if ! check-jsonschema --schemafile "$schema" "$path"; then
-    fail "$f: não respeita o schema $type.schema.json"
+  local schema_out
+  if ! schema_out=$(check-jsonschema --schemafile "$schema" "$path" 2>&1); then
+    fail "$f" "não respeita o schema $type.schema.json: corrija os campos abaixo (ou gere de novo com a CLI falco)" \
+      "$(head -n 30 <<< "$schema_out")"
   fi
 
   # O caminho é a fonte da verdade: o conteúdo precisa bater com ele.
@@ -106,17 +156,17 @@ validate_file() {
   [[ "$type" == "solution" ]] && expected_name="$solution"
   if ! jq -e --arg s "$solution" --arg e "$env" --arg t "$type" '
         .parameters.solution == $s and .parameters.environment == $e and .falco.resource == $t' "$path" >/dev/null; then
-    fail "$f: solution/environment/resource do JSON não batem com o caminho"
+    fail "$f" "parameters.solution/parameters.environment/falco.resource não batem com o caminho (esperado: $solution / $env / $type)"
   fi
   if [[ "$type" == "solution" && "$name" != "$solution" ]]; then
-    fail "$f: o arquivo de solution deve se chamar $solution.json"
+    fail "$f" "o arquivo de solution deve se chamar $solution.json"
   fi
   if [[ "$type" != "solution" ]] && ! jq -e --arg n "$expected_name" '.parameters.name == $n' "$path" >/dev/null; then
-    fail "$f: parameters.name deve ser igual ao nome do arquivo ($expected_name)"
+    fail "$f" "parameters.name deve ser igual ao nome do arquivo ($expected_name)"
   fi
   # Todo recurso precisa da solution (resource group) declarada no mesmo ambiente.
   if [[ "$type" != "solution" && ! -f "$SUP_DIR/$solution/$env/solution/$solution.json" ]]; then
-    fail "$f: falta $solution/$env/solution/$solution.json (a solution precisa existir no ambiente)"
+    fail "$f" "falta $solution/$env/solution/$solution.json (a solution precisa existir no ambiente; a CLI falco cria)"
   fi
 
   # Segredos nunca em texto puro: se houver secrets, precisa ter bloco sops e todos os valores ENC[...].
@@ -124,7 +174,7 @@ validate_file() {
   n_secrets=$(jq '(.parameters.secrets // {}) | length' "$path")
   if (( n_secrets > 0 )); then
     if ! jq -e '.sops != null and ([.parameters.secrets[]] | all(startswith("ENC[")))' "$path" >/dev/null; then
-      fail "$f: há segredos sem criptografia SOPS. Rode 'falco encrypt --$FALCO_SUPERINTENDENCIA $f' antes de commitar."
+      fail "$f" "há segredos sem criptografia SOPS. Rode 'falco encrypt --$FALCO_SUPERINTENDENCIA $f' antes de commitar (e troque os valores: já estão no histórico)."
     fi
   fi
 }
@@ -137,7 +187,7 @@ do_validate() {
 
   if [[ -n "$deleted" ]]; then
     while read -r f; do
-      fail "$f foi removido. Remover o JSON NÃO destrói o recurso: use o fluxo de destroy do Falco."
+      fail "$f" "foi removido. Remover o JSON NÃO destrói o recurso: restaure o arquivo (o destroy é um fluxo à parte do Falco)."
     done <<< "$deleted"
   fi
 
@@ -146,9 +196,12 @@ do_validate() {
     note "Nenhum recurso alterado."
     return
   fi
+  local before
   while read -r f; do
     echo "→ $f"
+    before=$ERRORS
     validate_file "$f"
+    (( ERRORS == before )) && result "$f" ok
   done <<< "$files"
 }
 
@@ -173,13 +226,14 @@ run_terraform() { # $1 = arquivo relativo, $2 = plan|apply
     # Só o login do az (feito pela action com a identidade da superintendência). Sem isso o DefaultAzureCredential
     # do sops tenta a managed identity da VM do runner, que às vezes responde 401 e encerra a cadeia antes do az.
     AZURE_TOKEN_CREDENTIALS=AzureCLICredential \
-      sops --decrypt --input-type json --output-type json "$path" | jq '.parameters' > "$work/vars.tfvars.json" \
+      sops --decrypt --input-type json --output-type json "$path" 2> "$work/sops.log" | jq '.parameters' > "$work/vars.tfvars.json" \
       && decrypt_ok=1
   else
     jq '.parameters' "$path" > "$work/vars.tfvars.json" && decrypt_ok=1
   fi
   if (( ! decrypt_ok )); then
-    fail "$f: não foi possível descriptografar/ler os parâmetros (foi criptografado com a chave desta superintendência? use falco encrypt --$FALCO_SUPERINTENDENCIA)"
+    fail "$f" "não foi possível descriptografar os segredos. Criptografe com a chave desta superintendência: falco encrypt --$FALCO_SUPERINTENDENCIA $f" \
+      "$(tail -n 5 "$work/sops.log" 2>/dev/null)"
     return 1
   fi
   chmod 600 "$work/vars.tfvars.json"
@@ -189,7 +243,7 @@ run_terraform() { # $1 = arquivo relativo, $2 = plan|apply
   local rg="rg-${FALCO_SUPERINTENDENCIA}-${solution}-${env}" rg_sup
   if rg_sup=$(az group show -n "$rg" --query "tags.superintendencia" -o tsv 2>/dev/null); then
     if [[ "$rg_sup" != "$FALCO_SUPERINTENDENCIA" ]]; then
-      fail "$f: o resource group $rg já existe e pertence a '${rg_sup:-ninguém}', não a $FALCO_SUPERINTENDENCIA"
+      fail "$f" "o resource group $rg já existe e pertence a '${rg_sup:-ninguém}', não a $FALCO_SUPERINTENDENCIA. Escolha outro nome de solution."
       return 1
     fi
   fi
@@ -200,7 +254,7 @@ run_terraform() { # $1 = arquivo relativo, $2 = plan|apply
   TF_VAR_superintendencia_principal_id="$(jq -r --arg e "$env" '.environments[$e].principal_id // empty' "$FALCO_SUP_CONFIG")"
   export TF_VAR_superintendencia_principal_id
   if [[ "$type" == "solution" && -z "$TF_VAR_superintendencia_principal_id" ]]; then
-    fail "$f: config da superintendência sem principal_id para $env (rode onboard.sh $FALCO_SUPERINTENDENCIA identity)"
+    fail "$f" "config da superintendência sem principal_id para $env. Avise a Plataforma (onboard.sh $FALCO_SUPERINTENDENCIA identity)."
     return 1
   fi
 
@@ -212,51 +266,75 @@ run_terraform() { # $1 = arquivo relativo, $2 = plan|apply
   fi
 
   section "[$env] $type/$name  (state: $key)"
-  if ! ARM_CLIENT_ID="$arm_client_id" terraform -chdir="$stack" init -input=false -reconfigure -no-color \
+  local rc=0
+  ARM_CLIENT_ID="$arm_client_id" terraform -chdir="$stack" init -input=false -reconfigure -no-color \
     -backend-config="resource_group_name=$FALCO_TFSTATE_RG" \
     -backend-config="storage_account_name=$FALCO_TFSTATE_SA" \
     -backend-config="container_name=$FALCO_TFSTATE_CONTAINER" \
     -backend-config="key=$key" \
     -backend-config="use_oidc=true" \
-    -backend-config="use_azuread_auth=true"; then
-    fail "$f: terraform init falhou"
+    -backend-config="use_azuread_auth=true" 2>&1 | tee "$work/tf.log" || rc=$?
+  if (( rc != 0 )); then
+    fail "$f" "terraform init falhou (problema de acesso ao state; se persistir, avise a Plataforma)" "$(tf_error "$work/tf.log")"
     return 1
   fi
 
-  local rc=0
+  rc=0
   ARM_CLIENT_ID="$arm_client_id" terraform -chdir="$stack" plan -input=false -no-color -lock-timeout=5m \
-    -var-file="$work/vars.tfvars.json" -out="$work/tfplan" -detailed-exitcode || rc=$?
+    -var-file="$work/vars.tfvars.json" -out="$work/tfplan" -detailed-exitcode 2>&1 | tee "$work/tf.log" || rc=$?
 
   case "$rc" in
-    0) note "- \`$f\`: sem mudanças"; return 0 ;;
+    0) note "- \`$f\`: sem mudanças"; result "$f" no-changes; return 0 ;;
     2) ;;
-    *) fail "$f: terraform plan falhou"; return 1 ;;
+    *) fail "$f" "terraform plan falhou: revise os parâmetros do JSON" "$(tf_error "$work/tf.log")"; return 1 ;;
   esac
 
-  # Resumo do plan para o PR (valores sensitive aparecem como "(sensitive value)").
+  # Contagens e texto do plan (valores sensitive aparecem como "(sensitive value)"). O JSON do plan contém
+  # segredos: fica só no diretório temporário.
+  local counts show
+  terraform -chdir="$stack" show -json "$work/tfplan" > "$work/plan.json"
+  counts=$(plan_counts "$work/plan.json")
+  show=$(terraform -chdir="$stack" show -no-color "$work/tfplan" | tail -n 200)
   {
     echo "### \`$f\`"
     echo '```'
-    terraform -chdir="$stack" show -no-color "$work/tfplan" | tail -n 60
+    tail -n 60 <<< "$show"
     echo '```'
   } >> "$SUMMARY"
 
+  # Policy-as-code sobre o plan, no plan E no apply: o apply não confia em checagem feita antes (no PR, o
+  # workflow que roda é o do próprio PR). soft-fail (policies/.checkov.yaml) → reprovações viram avisos.
+  local warnings="" ck_rc=0
+  if ! command -v checkov >/dev/null; then
+    fail "$f" "checkov não está instalado no runner (erro do Falco; avise a Plataforma)"
+    return 1
+  fi
+  checkov -f "$work/plan.json" --framework terraform_plan \
+    --config-file "$FALCO_DIR/policies/.checkov.yaml" --quiet --compact -o json > "$work/checkov.json" || ck_rc=$?
+  warnings=$(jq -r '(if type == "array" then .[] else . end) | .results.failed_checks[]?
+                    | "\(.check_id) \(.check_name) (\(.resource))"' "$work/checkov.json" 2>/dev/null || true)
+  [[ -n "$warnings" ]] && { echo "Checkov:"; echo "$warnings"; }
+  if (( ck_rc != 0 )); then
+    fail "$f" "policy-as-code (Checkov) reprovou o plan: ajuste os parâmetros ou peça exceção à Plataforma" \
+      "${warnings:-$(head -c 2000 "$work/checkov.json")}"
+    return 1
+  fi
+
   if [[ "$mode" == "plan" ]]; then
-    # Policy-as-code sobre o plan (o JSON do plan contém segredos: fica só no diretório temporário).
-    if command -v checkov >/dev/null; then
-      terraform -chdir="$stack" show -json "$work/tfplan" > "$work/plan.json"
-      checkov -f "$work/plan.json" --framework terraform_plan \
-        --config-file "$FALCO_DIR/policies/.checkov.yaml" --quiet --compact \
-        || fail "$f: policy-as-code reprovou o plan"
-    fi
+    result "$f" changes "" "" "$(jq -c --arg plan "$show" --arg w "$warnings" \
+      '. + {plan: $plan} + (if $w != "" then {warnings: ($w | split("\n"))} else {} end)' <<< "$counts")"
     return 0
   fi
 
-  if ! ARM_CLIENT_ID="$arm_client_id" terraform -chdir="$stack" apply -input=false -no-color "$work/tfplan"; then
-    fail "$f: terraform apply falhou. Correção sempre via nova PR (fix-forward), nunca pelo portal."
+  rc=0
+  ARM_CLIENT_ID="$arm_client_id" terraform -chdir="$stack" apply -input=false -no-color "$work/tfplan" 2>&1 \
+    | tee "$work/tf.log" || rc=$?
+  if (( rc != 0 )); then
+    fail "$f" "terraform apply falhou" "$(tf_error "$work/tf.log")"
     return 1
   fi
   note "- \`$f\`: aplicado"
+  result "$f" applied "" "" "$counts"
 }
 
 do_terraform() { # $1 = plan|apply

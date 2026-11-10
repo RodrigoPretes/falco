@@ -31,11 +31,19 @@ flowchart LR
 
     subgraph PR["No PR"]
         V["validar: schema, caminho,<br/>segredos criptografados"]
-        P["plan HML / PRD + Checkov<br/>resumo comentado no PR"]
-        V --> P
+        P["plan HML / PRD + Checkov"]
+        M["mensagem única no PR<br/>(mascote, o que corrigir, próximo passo)"]
+        V --> P --> M
     end
 
-    subgraph MAIN["No merge na main"]
+    subgraph FA["Comentário 'falco apply' (autor do PR)"]
+        GT["checagens: autor, em dia com a main,<br/>plan verde, aprovação de PRD"]
+        AA["apply HML → apply PRD"]
+        MG["merge do PR + mensagem"]
+        GT --> AA --> MG
+    end
+
+    subgraph MAIN["Merge manual na main (fallback)"]
         RQ["exige PR mergeado"]
         AH["apply HML"]
         G["issue de aprovação<br/>(aprovadores em config/)"]
@@ -45,6 +53,7 @@ flowchart LR
     end
 
     RUN --> PR
+    RUN --> FA
     RUN --> MAIN
 
     subgraph AZ["Azure"]
@@ -55,6 +64,8 @@ flowchart LR
         KV["kv-falco-keys<br/>uma chave por superintendência"]
     end
 
+    AA --> PL
+    AA --> MI
     AH --> PL
     AP --> PL
     AH --> MI
@@ -103,6 +114,44 @@ flowchart LR
   usa a própria chave.
 - Risco residual aceito: a identidade de plataforma poderia atribuir *Contributor* em qualquer escopo às identidades
   das superintendências; ela só é usada pelo código do Falco na tag (credencial federada presa ao `job_workflow_ref`).
+
+## `falco apply` (apply → merge)
+
+Modelo do Atlantis: o que é aplicado é o PR, e o merge só acontece se o apply der certo. A `main` só recebe o que já
+está na infraestrutura; se o apply falhar, o PR continua aberto e a correção é feita nele mesmo.
+
+1. O autor do PR comenta `falco apply` (texto exato). O workflow da superintendência escuta `issue_comment`, que
+   sempre roda com o workflow da `main` (o PR não altera o gatilho).
+2. `scripts/gh/apply-gate.sh` confere, só pela API do GitHub e pelo config do Falco: autor do PR com escrita; PR
+   aberto, sem draft, sem fork, sem conflito; **em dia com a `main`** (`behind_by == 0`, então o plan revisado é o que
+   será aplicado); **plan verde no commit atual**; aprovação de PRD (provisório: *Approve* no commit atual de um
+   aprovador de `approvers.prd`, ou o próprio aprovador comentando).
+3. Checkout exatamente do commit checado → `falco-run.sh validate` → `apply hml` → `apply prd` (para na primeira
+   falha; o apply roda o Checkov antes de aplicar). O "plan verde" do item 2 é só aviso cedo: no `pull_request` o
+   GitHub roda o workflow que está no PR, então quem tem escrita poderia trocá-lo por um que sempre passa. Por isso
+   a validação e o Checkov rodam de novo aqui com o código do Falco, e o gate recusa PR que mexe em `.github/`.
+4. `scripts/gh/merge.sh`: merge preso ao commit aplicado (`sha`), apaga o branch.
+5. `scripts/gh/report.sh apply`: comentário com o resultado (sempre, mesmo se algo falhou).
+
+Detalhes:
+- Um job só com `concurrency: falco-<repo>-apply` (a mesma dos applies de push): dois `falco apply` não rodam ao
+  mesmo tempo, e o segundo é checado de novo depois que o primeiro mergeou (aí ele estará atrás da `main`).
+- OIDC: no `issue_comment` o `sub` é `ref:refs/heads/main` + `job_workflow_ref` do Falco na tag → mesma credencial
+  federada `main-<versão>`. Consequência: a credencial da `main` agora aplica código de PR ainda não mergeado, mas só
+  pelo workflow do Falco e só depois das checagens acima.
+- O merge feito com o `GITHUB_TOKEN` não dispara o workflow de push (regra do GitHub): não há apply duplicado.
+- Merge manual continua funcionando como antes (fallback): apply HML depois do merge e issue de aprovação de PRD.
+
+## Mensagens no PR
+
+`falco-run.sh` grava um resultado por arquivo em JSON Lines (`$RUNNER_TEMP/falco-out/results-<fase>-<env>.jsonl`:
+status, erro, detalhe do terraform/schema/Checkov, contagens do plan). No PR, os jobs de validate/plan sobem esses
+arquivos como artefato (1 dia) e o job `mensagem no PR` publica **um comentário fixo** (atualizado a cada push) com
+o mascote: plan pronto / falta aprovação de PRD / precisa de ajuste (lista do que corrigir) / nada muda, a tabela
+por ambiente e arquivo, aviso de destroy/recriação, avisos do Checkov e o plan completo em `<details>`.
+O mascote é `.github/falco.png` do próprio repo da superintendência (criado pelo `falco init`), porque quem vê o PR
+não tem acesso ao repo do Falco. A renderização fica em `scripts/gh/report.jq`, testada por
+`scripts/gh/report_test.sh` (`testdata/`, `UPDATE=1` regrava os esperados).
 
 ## State
 

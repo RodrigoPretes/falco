@@ -2,11 +2,11 @@
 # Ela existe para trazer o código do Falco (scripts, stacks, schemas, config) para o runner sem token extra:
 # o GitHub baixa o repositório inteiro da action, e $GITHUB_ACTION_PATH/../../.. é a raiz do Falco.
 name: Falco
-description: Valida, planeja, aplica ou aprova (PRD) os JSONs alterados no repositório da superintendência.
+description: Valida, planeja, aplica ou aprova (PRD) os JSONs alterados no repositório da superintendência; falco apply no PR.
 
 inputs:
   command:
-    description: "validate | plan | apply | approve"
+    description: "validate | plan | apply | approve | gate | merge | report (gate/merge/report: falco apply e mensagens no PR)"
     required: true
   environment:
     description: "hml | prd (plan, apply e approve)"
@@ -17,14 +17,33 @@ inputs:
     required: false
     default: repo
   github-token:
-    description: Token para comentar no PR, abrir a issue de aprovação e checar o PR do commit.
+    description: Token para comentar no PR, abrir a issue de aprovação, checar o PR do commit e fazer o merge.
     required: false
     default: ${{ github.token }}
+  report-context:
+    description: "report: JSON com o resultado dos jobs (plan: toJSON(needs)) ou dos steps (apply: {gate, validate, hml, prd, merge})."
+    required: false
+    default: "{}"
 
 outputs:
   changed:
     description: Quantidade de JSONs alterados no ambiente (vazio no validate).
     value: ${{ steps.ctx.outputs.changed }}
+  proceed:
+    description: "gate: 'true' se o falco apply pode seguir."
+    value: ${{ steps.gate.outputs.proceed }}
+  report:
+    description: "gate: 'false' se o comentário não era um falco apply (não publicar resultado)."
+    value: ${{ steps.gate.outputs.report }}
+  pr:
+    description: "gate: número do PR."
+    value: ${{ steps.gate.outputs.pr }}
+  head-sha:
+    description: "gate: commit do PR que será aplicado e mergeado."
+    value: ${{ steps.gate.outputs.head-sha }}
+  envs:
+    description: "gate: ambientes alterados no PR (ex.: 'hml prd')."
+    value: ${{ steps.gate.outputs.envs }}
 
 runs:
   using: composite
@@ -75,19 +94,21 @@ runs:
         FALCO_COMMAND: ${{ inputs.command }}
         FALCO_ENV: ${{ inputs.environment }}
         FALCO_SUMMARY: ${{ runner.temp }}/falco-summary-${{ inputs.command }}-${{ inputs.environment }}.md
+        FALCO_OUT_DIR: ${{ runner.temp }}/falco-out
       # Inputs só via env (nunca interpolados no script); context.sh já validou os valores.
       run: bash "$FALCO_DIR/scripts/falco-run.sh" "$FALCO_COMMAND" $FALCO_ENV
 
-    - name: Comentar o plan no PR
-      if: always() && inputs.command == 'plan' && github.event_name == 'pull_request' && steps.ctx.outputs.changed != '0'
-      shell: bash
-      env:
-        GH_TOKEN: ${{ inputs.github-token }}
-        PR_NUMBER: ${{ github.event.pull_request.number }}
-        PLAN_OUTCOME: ${{ steps.run.outcome }}
-        FALCO_ENV: ${{ inputs.environment }}
-        FALCO_SUMMARY: ${{ runner.temp }}/falco-summary-plan-${{ inputs.environment }}.md
-      run: bash "$FALCO_DIR/scripts/gh/pr-comment.sh"
+    # Resultados do validate/plan para o job "report" (mensagem única no PR). Contêm o texto do plan, que já vai
+    # para o comentário (valores sensitive mascarados); ficam 1 dia.
+    - name: Guardar resultados para a mensagem do PR
+      if: always() && github.event_name == 'pull_request' && (inputs.command == 'validate' || inputs.command == 'plan')
+      uses: actions/upload-artifact@v4
+      with:
+        name: falco-${{ inputs.command }}-${{ inputs.environment || 'all' }}
+        path: ${{ runner.temp }}/falco-out/results-*.jsonl
+        retention-days: 1
+        if-no-files-found: ignore
+        overwrite: true
 
     - name: Aprovação de ${{ inputs.environment }}
       if: inputs.command == 'approve' && steps.ctx.outputs.changed != '0'
@@ -96,3 +117,32 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
         FALCO_ENV: ${{ inputs.environment }}
       run: bash "$FALCO_DIR/scripts/gh/approve.sh"
+
+    # ---- falco apply (comentário no PR) ----
+    - name: Checagens do falco apply
+      id: gate
+      if: inputs.command == 'gate'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        FALCO_OUT_DIR: ${{ runner.temp }}/falco-out
+      run: bash "$FALCO_DIR/scripts/gh/apply-gate.sh"
+
+    - name: Merge do PR
+      if: inputs.command == 'merge'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        FALCO_OUT_DIR: ${{ runner.temp }}/falco-out
+      run: bash "$FALCO_DIR/scripts/gh/merge.sh"
+
+    # Mensagem no PR: no pull_request é a mensagem do plan (fixa); no issue_comment é o resultado do falco apply.
+    - name: Mensagem no PR
+      if: inputs.command == 'report'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        FALCO_OUT_DIR: ${{ runner.temp }}/falco-out
+        FALCO_REPORT_CONTEXT: ${{ inputs.report-context }}
+        FALCO_REPORT_MODE: ${{ github.event_name == 'pull_request' && 'plan' || 'apply' }}
+      run: bash "$FALCO_DIR/scripts/gh/report.sh" "$FALCO_REPORT_MODE"

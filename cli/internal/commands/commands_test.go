@@ -237,3 +237,24 @@ func TestEncryptRequiresSup(t *testing.T) {
 		t.Errorf("esperava pedir a superintendência: %v", err)
 	}
 }
+
+func TestInitCopiaMascoteEWorkflow(t *testing.T) {
+	dir := repoTemp(t, "credito")
+	out, err := run(t, "init", "credito", "--falco-version", "v9.9.9")
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	png, err := os.ReadFile(filepath.Join(dir, ".github", "falco.png"))
+	if err != nil {
+		t.Fatal("falco init deve copiar o mascote:", err)
+	}
+	if !bytes.HasPrefix(png, []byte("\x89PNG")) {
+		t.Error(".github/falco.png não é um PNG (foi tratado como template?)")
+	}
+	wf := read(t, dir, ".github/workflows/falco.yml")
+	for _, want := range []string{"issue_comment:", "contents: write", "falco.yml@v9.9.9"} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("workflow sem %q:\n%s", want, wf)
+		}
+	}
+}
