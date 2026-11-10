@@ -170,7 +170,10 @@ run_terraform() { # $1 = arquivo relativo, $2 = plan|apply
   # Obs.: esta função roda dentro de `if !`, onde o `set -e` não vale. Por isso cada passo checa o próprio erro.
   local decrypt_ok=0
   if jq -e '.sops' "$path" >/dev/null; then
-    sops --decrypt --input-type json --output-type json "$path" | jq '.parameters' > "$work/vars.tfvars.json" \
+    # Só o login do az (feito pela action com a identidade da superintendência). Sem isso o DefaultAzureCredential
+    # do sops tenta a managed identity da VM do runner, que às vezes responde 401 e encerra a cadeia antes do az.
+    AZURE_TOKEN_CREDENTIALS=AzureCLICredential \
+      sops --decrypt --input-type json --output-type json "$path" | jq '.parameters' > "$work/vars.tfvars.json" \
       && decrypt_ok=1
   else
     jq '.parameters' "$path" > "$work/vars.tfvars.json" && decrypt_ok=1
