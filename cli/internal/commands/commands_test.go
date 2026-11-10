@@ -2,12 +2,72 @@ package commands
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/RodrigoPretes/falco/cli/internal/resource"
+	"github.com/RodrigoPretes/falco/cli/internal/sops"
 )
+
+// fakeSops simula o sops: "criptografa" trocando cada segredo por ENC[<valor>] e grava o bloco sops com o nome
+// da chave; "descriptografa" fazendo o inverso. fail força erro no encrypt.
+type fakeSops struct{ fail bool }
+
+func (f *fakeSops) Encrypt(dir, keyURL, file string) error {
+	if f.fail {
+		return errors.New("sops falhou (simulado)")
+	}
+	return rewrite(filepath.Join(dir, file), func(doc map[string]any) {
+		params := doc["parameters"].(map[string]any)
+		if sec, ok := params["secrets"].(map[string]any); ok {
+			for k, v := range sec {
+				sec[k] = "ENC[" + v.(string) + "]"
+			}
+		}
+		doc["sops"] = map[string]any{"azure_kv": []any{map[string]any{"name": resource.KeyName(keyURL)}}}
+	})
+}
+
+func (f *fakeSops) Decrypt(dir, file string) ([]byte, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, file))
+	if err != nil {
+		return nil, err
+	}
+	var doc map[string]any
+	_ = json.Unmarshal(raw, &doc)
+	if sec, ok := doc["parameters"].(map[string]any)["secrets"].(map[string]any); ok {
+		for k, v := range sec {
+			sec[k] = strings.TrimSuffix(strings.TrimPrefix(v.(string), "ENC["), "]")
+		}
+	}
+	delete(doc, "sops")
+	return json.Marshal(doc)
+}
+
+func (f *fakeSops) Edit(dir, file string) error { return nil }
+
+func rewrite(path string, fn func(map[string]any)) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return err
+	}
+	fn(doc)
+	out, _ := json.MarshalIndent(doc, "", "  ")
+	return os.WriteFile(path, out, 0o600)
+}
+
+var fake = &fakeSops{}
+
+func init() { newSopsRunner = func() sops.Runner { return fake } }
 
 // repoTemp cria um repositório git com remote de uma superintendência e entra nele.
 func repoTemp(t *testing.T, name string) string {
@@ -39,44 +99,130 @@ func run(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
-func TestNewAndValidate(t *testing.T) {
+func read(t *testing.T, dir, rel string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+const (
+	kvRel  = "pix/hml/keyvault/kv-credito-pix-hml.json"
+	secRel = "pix/hml/keyvault/kv-credito-pix-hml.secrets.json"
+)
+
+func TestFluxoKeyVault(t *testing.T) {
+	fake.fail = false
 	dir := repoTemp(t, "credito")
-	out, err := run(t, "new", "keyvault", "--solution", "emprestimos", "--env", "hml", "--set", "secrets=DB-PASSWORD")
+	out, err := run(t, "new", "keyvault", "--solution", "pix", "--env", "hml")
 	if err != nil {
 		t.Fatal(err, out)
 	}
-	for _, f := range []string{"emprestimos/hml/solution/emprestimos.json", "emprestimos/hml/keyvault/kv-credito-emprestim-hml.json"} {
-		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
-			t.Errorf("%s não criado: %s", f, out)
-		}
+	if !strings.Contains(read(t, dir, "pix/hml/solution/pix.json"), `"location": "brazilsouth"`) {
+		t.Error("RG deve ficar em brazilsouth")
 	}
-	if !strings.Contains(out, "falco encrypt --credito") {
-		t.Errorf("próximos passos sem encrypt: %s", out)
+	if !strings.Contains(read(t, dir, kvRel), `"location": "eastus2"`) {
+		t.Error("hml deve usar eastus2 por padrão")
 	}
-	// Segredo com placeholder e sem criptografia: validate reprova.
-	if out, err := run(t, "validate"); err == nil || !strings.Contains(out, "PREENCHA") && !strings.Contains(out, "sem valor") {
-		t.Errorf("validate deveria reprovar: %v %s", err, out)
+	if !strings.Contains(out, "falco encrypt --credito "+kvRel) || !strings.Contains(out, secRel) {
+		t.Errorf("próximos passos: %s", out)
 	}
-	// Solution sozinha em prd passa.
-	if out, err := run(t, "new", "solution", "--solution", "emprestimos", "--env", "prd"); err != nil {
+
+	// Template intocado: encrypt recusa e nada muda.
+	before := read(t, dir, kvRel)
+	if _, err := run(t, "encrypt", "--credito", kvRel); err == nil || !strings.Contains(err.Error(), "troque o exemplo") {
+		t.Errorf("deveria recusar o exemplo: %v", err)
+	}
+	if read(t, dir, kvRel) != before {
+		t.Error("JSON do KV não pode mudar quando o encrypt falha")
+	}
+
+	// Preenche e criptografa.
+	sec := strings.Replace(read(t, dir, secRel), `"NOME-DA-VARIAVEL": "valor real"`, `"DB-PASSWORD": "s3nh4", "API-KEY": "k3y"`, 1)
+	if err := os.WriteFile(filepath.Join(dir, secRel), []byte(sec), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Chave de outra superintendência: recusado.
+	if _, err := run(t, "encrypt", "--financeiro", kvRel); err == nil {
+		t.Error("chave de outra superintendência deveria ser recusada")
+	}
+	// sops falhando: JSON restaurado e .secrets.json mantido.
+	fake.fail = true
+	if _, err := run(t, "encrypt", "--credito", kvRel); err == nil || !strings.Contains(err.Error(), "voltou ao conteúdo anterior") {
+		t.Errorf("esperava restauração: %v", err)
+	}
+	fake.fail = false
+	if read(t, dir, kvRel) != before {
+		t.Error("JSON deveria ter sido restaurado")
+	}
+	// Agora vai (aceita também o caminho do .secrets.json).
+	out, err = run(t, "encrypt", "--credito", secRel)
+	if err != nil {
 		t.Fatal(err, out)
 	}
-	if out, err := run(t, "validate", "emprestimos/prd/solution/emprestimos.json"); err != nil {
-		t.Errorf("solution válida reprovada: %v %s", err, out)
+	kv := read(t, dir, kvRel)
+	if !strings.Contains(kv, `"ENC[s3nh4]"`) || !strings.Contains(kv, `"name": "credito"`) {
+		t.Errorf("KV criptografado:\n%s", kv)
 	}
-	// Não sobrescreve.
-	if _, err := run(t, "new", "solution", "--solution", "emprestimos", "--env", "prd"); err == nil {
-		t.Error("deveria recusar sobrescrever")
+	if _, err := os.Stat(filepath.Join(dir, secRel)); !os.IsNotExist(err) {
+		t.Error(".secrets.json deveria ter sido apagado")
+	}
+	if out, err := run(t, "validate"); err != nil {
+		t.Errorf("validate: %v %s", err, out)
+	}
+
+	// falco secrets recria o arquivo com os valores atuais; encrypt de novo troca o conjunto.
+	if out, err := run(t, "secrets", "--credito", kvRel); err != nil {
+		t.Fatal(err, out)
+	}
+	sec = read(t, dir, secRel)
+	if !strings.Contains(sec, `"DB-PASSWORD": "s3nh4"`) || !strings.Contains(sec, "_leia-me") {
+		t.Errorf("secrets recriado:\n%s", sec)
+	}
+	sec = strings.Replace(sec, `"API-KEY": "k3y",`, ``, 1)
+	sec = strings.Replace(sec, `"API-KEY": "k3y"`, ``, 1)
+	sec = strings.Replace(sec, `"DB-PASSWORD": "s3nh4"`, `"DB-PASSWORD": "nova"`, 1)
+	if err := os.WriteFile(filepath.Join(dir, secRel), []byte(sec), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(t, "encrypt", "--credito", kvRel); err != nil {
+		t.Fatal(err, out, sec)
+	}
+	kv = read(t, dir, kvRel)
+	if !strings.Contains(kv, `"ENC[nova]"`) || strings.Contains(kv, "API-KEY") {
+		t.Errorf("o arquivo é o conjunto completo:\n%s", kv)
+	}
+	// Já criptografado e sem .secrets.json: orienta a usar falco secrets.
+	if _, err := run(t, "encrypt", "--credito", kvRel); err == nil || !strings.Contains(err.Error(), "falco secrets") {
+		t.Errorf("esperava orientar falco secrets: %v", err)
 	}
 }
 
-func TestNewRejectsInvalidInput(t *testing.T) {
-	repoTemp(t, "credito")
+func TestNewRegionAndValidation(t *testing.T) {
+	dir := repoTemp(t, "credito")
+	if out, err := run(t, "new", "keyvault", "--solution", "pix", "--env", "prd"); err != nil {
+		t.Fatal(err, out)
+	}
+	if !strings.Contains(read(t, dir, "pix/prd/keyvault/kv-credito-pix-prd.json"), `"location": "brazilsouth"`) {
+		t.Error("prd deve usar brazilsouth por padrão")
+	}
+	if out, err := run(t, "new", "keyvault", "--solution", "pix", "--env", "hml", "--region", "westus3", "--name", "kv-credito-pix-w3"); err != nil {
+		t.Fatal(err, out)
+	}
+	if !strings.Contains(read(t, dir, "pix/hml/keyvault/kv-credito-pix-w3.json"), `"location": "westus3"`) {
+		t.Error("--region")
+	}
+	if out, err := run(t, "validate"); err != nil || !strings.Contains(out, "⚠") {
+		t.Errorf("validate deve passar avisando dos .secrets.json pendentes: %v %s", err, out)
+	}
 	cases := [][]string{
-		{"new", "keyvault", "--solution", "Emprestimos", "--env", "hml"},
-		{"new", "keyvault", "--solution", "emprestimos", "--env", "dev"},
-		{"new", "keyvault", "--solution", "emprestimos", "--env", "hml", "--set", "secrets=DB_PASSWORD"},
-		{"new", "vm", "--solution", "emprestimos", "--env", "hml"},
+		{"new", "keyvault", "--solution", "Pix", "--env", "hml"},
+		{"new", "keyvault", "--solution", "pix", "--env", "dev"},
+		{"new", "keyvault", "--solution", "pix", "--env", "hml", "--region", "japaneast"},
+		{"new", "keyvault", "--solution", "pix", "--env", "hml", "--name", "kv-outro", "--set", "secrets=DB_PASSWORD"},
+		{"new", "vm", "--solution", "pix", "--env", "hml"},
 	}
 	for _, c := range cases {
 		if out, err := run(t, c...); err == nil {

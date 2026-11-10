@@ -11,7 +11,7 @@ import (
 )
 
 func (a *app) newCmd() *cobra.Command {
-	var solution, env, name string
+	var solution, env, name, region string
 	var sets []string
 	var typeNames []string
 	for _, t := range a.types {
@@ -22,8 +22,8 @@ func (a *app) newCmd() *cobra.Command {
 		Short: "Cria o JSON de um recurso (sem argumentos: modo interativo)",
 		Long: "Cria <solution>/<ambiente>/<tipo>/<nome>.json (e o JSON da solution, se ela ainda não existir no ambiente).\n\n" +
 			"Tipos: " + strings.Join(typeNames, ", ") + "\n\n" +
-			"Exemplo:\n  falco new keyvault --solution emprestimos --env hml --name kv-credito-emprest-hml \\\n" +
-			"    --set secrets=DB-PASSWORD,API-KEY --set sku_name=standard",
+			"Exemplo:\n  falco new keyvault --solution emprestimos --env hml --region eastus2 \\\n" +
+			"    --set secrets=DB-PASSWORD,API-KEY   (semeia os nomes no <recurso>.secrets.json)",
 		Args:      cobra.MaximumNArgs(1),
 		ValidArgs: typeNames,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -52,7 +52,13 @@ func (a *app) newCmd() *cobra.Command {
 			if _, err := resource.ParseValue(solField, solution); err != nil {
 				return err
 			}
-			ctx := resource.Context{Superintendencia: rc.sup.Name, Solution: solution, Environment: env}
+			if region == "" {
+				region = a.regions.Default(env)
+			}
+			if !a.regions.Has(region) {
+				return fmt.Errorf("--region %s não é oferecida (regiões: %s)", region, strings.Join(a.regions.Names(), ", "))
+			}
+			ctx := resource.Context{Superintendencia: rc.sup.Name, Solution: solution, Environment: env, Region: region}
 			if f, ok := t.Field(catalog.FieldName); ok {
 				if name == "" {
 					name = resource.Suggest(f, ctx)
@@ -70,12 +76,14 @@ func (a *app) newCmd() *cobra.Command {
 			if missing := resource.MissingRequired(t, name, values); len(missing) > 0 {
 				return fmt.Errorf("faltam parâmetros obrigatórios: %s (use --set)", strings.Join(missing, ", "))
 			}
-			return a.write(cmd, rc, resource.Request{Ctx: ctx, Type: t, SolutionType: solType, Name: name, Values: values})
+			return a.write(cmd, rc, resource.Request{Ctx: ctx, SupDisplay: rc.sup.DisplayName, Type: t,
+				SolutionType: solType, Name: name, Values: values})
 		},
 	}
 	cmd.Flags().StringVar(&solution, "solution", "", "solution/projeto (ex.: emprestimos)")
 	cmd.Flags().StringVar(&env, "env", "", "ambiente: hml ou prd")
 	cmd.Flags().StringVar(&name, "name", "", "nome do recurso (padrão: sugestão pela convenção)")
+	cmd.Flags().StringVar(&region, "region", "", "região dos recursos (padrão: eastus2 em hml, brazilsouth em prd)")
 	cmd.Flags().StringArrayVar(&sets, "set", nil, "parâmetro chave=valor (repetível; objetos: secrets.NOME=valor, tags.k=v)")
 	return cmd
 }

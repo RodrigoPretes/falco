@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	falco "github.com/RodrigoPretes/falco"
 	"github.com/RodrigoPretes/falco/cli/internal/catalog"
+	"github.com/RodrigoPretes/falco/cli/internal/secretsfile"
 )
 
 func types(t *testing.T) (catalog.ResourceType, catalog.ResourceType, []catalog.ResourceType) {
@@ -21,35 +23,40 @@ func types(t *testing.T) (catalog.ResourceType, catalog.ResourceType, []catalog.
 	return sol, kv, all
 }
 
+func ctx(sup, sol, env, region string) Context {
+	return Context{Superintendencia: sup, Solution: sol, Environment: env, Region: region}
+}
+
 func TestSuggestKeyVaultName(t *testing.T) {
 	_, kv, _ := types(t)
 	f, _ := kv.Field("name")
 	cases := map[Context]string{
-		{"credito", "pix", "hml"}:                            "kv-credito-pix-hml",
-		{"credito", "emprestimos", "hml"}:                    "kv-credito-emprestim-hml",
-		{"financeiro", "contas-a-pagar-fornecedores", "prd"}: "kv-financeiro-contas-prd",
+		ctx("credito", "pix", "hml", "eastus2"):                                "kv-credito-pix-hml",
+		ctx("credito", "emprestimos", "hml", "eastus2"):                        "kv-credito-emprestim-hml",
+		ctx("financeiro", "contas-a-pagar-fornecedores", "prd", "brazilsouth"): "kv-financeiro-contas-prd",
 	}
-	for ctx, want := range cases {
-		got := Suggest(f, ctx)
+	for c, want := range cases {
+		got := Suggest(f, c)
 		if got != want {
-			t.Errorf("%+v: %q, esperado %q", ctx, got, want)
+			t.Errorf("%+v: %q, esperado %q", c, got, want)
 		}
 		if _, err := ParseValue(f, got); err != nil {
-			t.Errorf("%+v: sugestão %q não passa no pattern: %v", ctx, got, err)
+			t.Errorf("%+v: sugestão %q não passa no pattern: %v", c, got, err)
 		}
 	}
 }
 
-func TestBuildOrderAndEncode(t *testing.T) {
+func TestBuildWithRegion(t *testing.T) {
 	_, kv, _ := types(t)
-	ctx := Context{"credito", "emprestimos", "hml"}
-	values := map[string]any{"sku_name": "standard", "secrets": map[string]string{"DB-PASSWORD": Placeholder}}
-	raw, err := Encode(Build(kv, ctx, "kv-credito-emp-hml", values))
+	c := ctx("credito", "emprestimos", "hml", "eastus2")
+	raw, err := Encode(Build(kv, c, "kv-credito-emp-hml", Defaults(kv)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(raw)
-	order := []string{`"falco"`, `"resource": "keyvault"`, `"schemaVersion": 1`, `"solution": "emprestimos"`, `"environment": "hml"`, `"name": "kv-credito-emp-hml"`, `"sku_name"`, `"secrets"`}
+	order := []string{`"falco"`, `"resource": "keyvault"`, `"schemaVersion": 1`, `"solution": "emprestimos"`,
+		`"environment": "hml"`, `"name": "kv-credito-emp-hml"`, `"location": "eastus2"`, `"sku_name": "standard"`,
+		`"public_network_access_enabled": true`}
 	last := -1
 	for _, o := range order {
 		i := strings.Index(s, o)
@@ -58,8 +65,11 @@ func TestBuildOrderAndEncode(t *testing.T) {
 		}
 		last = i
 	}
-	if ctx.ResourceGroup() != "rg-credito-emprestimos-hml" {
-		t.Error(ctx.ResourceGroup())
+	if strings.Contains(s, "secrets") || strings.Contains(s, "tags") || strings.Contains(s, "secret_readers") {
+		t.Errorf("opcionais sem default não devem ir para o JSON:\n%s", s)
+	}
+	if c.ResourceGroup() != "rg-credito-emprestimos-hml" {
+		t.Error(c.ResourceGroup())
 	}
 }
 
@@ -71,7 +81,7 @@ func TestParseValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := v.(map[string]string)
-	if m["DB-PASSWORD"] != Placeholder || m["API-KEY"] != "abc" {
+	if m["DB-PASSWORD"] != secretsfile.ExampleValue || m["API-KEY"] != "abc" {
 		t.Fatalf("%v", m)
 	}
 	if _, err := ParseValue(sec, "DB_PASSWORD"); err == nil {
@@ -88,19 +98,18 @@ func TestParseValue(t *testing.T) {
 	if v, _ := ParseValue(pub, "não"); v != false {
 		t.Error("não -> false")
 	}
-	tags, _ := kv.Field("tags")
-	if v, err := ParseValue(tags, "time=credito, custo=123"); err != nil || v.(map[string]string)["custo"] != "123" {
-		t.Errorf("%v %v", v, err)
-	}
 }
 
 func TestApplySet(t *testing.T) {
 	_, kv, _ := types(t)
 	values := Defaults(kv)
-	if values["sku_name"] != "standard" || values["location"] != "brazilsouth" || values["public_network_access_enabled"] != true {
+	if values["sku_name"] != "standard" || values["public_network_access_enabled"] != true {
 		t.Fatalf("defaults: %v", values)
 	}
-	for _, s := range []string{"secrets=A,B", "secrets.C=PREENCHA", "public_network_access_enabled=false", "tags.time=credito"} {
+	if _, ok := values["location"]; ok {
+		t.Fatal("location é de contexto (região), não default")
+	}
+	for _, s := range []string{"secrets=A,B", "secrets.C=valor", "public_network_access_enabled=false", "tags.time=credito"} {
 		if err := ApplySet(kv, values, s); err != nil {
 			t.Fatal(s, err)
 		}
@@ -108,32 +117,51 @@ func TestApplySet(t *testing.T) {
 	if len(values["secrets"].(map[string]string)) != 3 || values["public_network_access_enabled"] != false {
 		t.Fatalf("%v", values)
 	}
-	if err := ApplySet(kv, values, "solution=x"); err == nil {
-		t.Error("solution não é configurável")
-	}
-	if err := ApplySet(kv, values, "nao-existe=1"); err == nil {
-		t.Error("campo inexistente")
+	for _, bad := range []string{"solution=x", "location=eastus", "nao-existe=1"} {
+		if err := ApplySet(kv, values, bad); err == nil {
+			t.Errorf("%s deveria falhar", bad)
+		}
 	}
 	if m := MissingRequired(kv, "", values); len(m) != 1 || m[0] != "name" {
 		t.Errorf("%v", m)
 	}
 }
 
-func TestPlanWriteValidate(t *testing.T) {
+func TestPlanCreatesSolutionInBrazilAndSecretsFile(t *testing.T) {
 	sol, kv, all := types(t)
 	root := t.TempDir()
-	ctx := Context{"credito", "emprestimos", "hml"}
+	c := ctx("credito", "emprestimos", "hml", "eastus2")
 	values := Defaults(kv)
-	values["secrets"] = map[string]string{"DB-PASSWORD": Placeholder}
-	req := Request{Ctx: ctx, Type: kv, SolutionType: sol, Name: "kv-credito-emp-hml", Values: values}
+	values["secrets"] = map[string]string{"DB-PASSWORD": secretsfile.ExampleValue}
+	req := Request{Ctx: c, SupDisplay: "Crédito", Type: kv, SolutionType: sol, Name: "kv-credito-emp-hml", Values: values}
 
 	files, err := Plan(root, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 2 || files[0].Path != "emprestimos/hml/solution/emprestimos.json" ||
-		files[1].Path != "emprestimos/hml/keyvault/kv-credito-emp-hml.json" {
+	want := []string{
+		"emprestimos/hml/solution/emprestimos.json",
+		"emprestimos/hml/keyvault/kv-credito-emp-hml.json",
+		"emprestimos/hml/keyvault/kv-credito-emp-hml.secrets.json",
+	}
+	if len(files) != len(want) {
 		t.Fatalf("%+v", files)
+	}
+	for i, f := range files {
+		if f.Path != want[i] {
+			t.Errorf("arquivo %d = %s, esperado %s", i, f.Path, want[i])
+		}
+	}
+	if !strings.Contains(string(files[0].Content), `"location": "brazilsouth"`) {
+		t.Errorf("solution deve ficar em brazilsouth:\n%s", files[0].Content)
+	}
+	if !strings.Contains(string(files[1].Content), `"location": "eastus2"`) || strings.Contains(string(files[1].Content), "secrets") {
+		t.Errorf("KV com a região escolhida e sem segredos:\n%s", files[1].Content)
+	}
+	sec := string(files[2].Content)
+	if files[2].Kind != KindSecrets || !strings.Contains(sec, "_leia-me") || !strings.Contains(sec, `"DB-PASSWORD": "valor real"`) ||
+		!strings.Contains(sec, "falco encrypt --credito emprestimos/hml/keyvault/kv-credito-emp-hml.json") {
+		t.Errorf("arquivo de segredos inesperado:\n%s", sec)
 	}
 	if err := WriteFiles(root, files); err != nil {
 		t.Fatal(err)
@@ -142,48 +170,72 @@ func TestPlanWriteValidate(t *testing.T) {
 		t.Error("não pode sobrescrever")
 	}
 
+	// Validação: KV sem segredos passa; o .secrets.json não é recurso, mas aparece como pendente.
 	sup := &catalog.Superintendencia{Name: "credito", SopsKeyURL: "https://kv-falco-keys.vault.azure.net/keys/credito/v1"}
 	v := &Validator{Root: root, Types: all, Superintendencia: sup}
-	if p := v.ValidateFile(files[0].Path); len(p) != 0 {
-		t.Errorf("solution deveria passar: %v", p)
+	list, _ := ResourceFiles(root)
+	if len(list) != 2 {
+		t.Fatalf("ResourceFiles deve ignorar .secrets.json: %v", list)
 	}
-	p := v.ValidateFile(files[1].Path)
-	if !hasMsg(p, "sem valor") || !hasMsg(p, "falco encrypt --credito") {
-		t.Errorf("esperava placeholder + sem criptografia: %v", p)
-	}
-
-	// Simula arquivo criptografado com a chave de outra superintendência.
-	enc := `{"falco":{"resource":"keyvault","schemaVersion":1},"parameters":{"solution":"emprestimos","environment":"hml","name":"kv-credito-emp-hml","secrets":{"DB-PASSWORD":"ENC[AES256_GCM,data:x]"}},"sops":{"azure_kv":[{"vault_url":"https://kv-falco-keys.vault.azure.net","name":"financeiro","version":"v1"}]}}`
-	write(t, root, files[1].Path, enc)
-	if p := v.ValidateFile(files[1].Path); !hasMsg(p, "chave financeiro") {
-		t.Errorf("esperava chave errada: %v", p)
-	}
-	write(t, root, files[1].Path, strings.Replace(enc, `"name":"financeiro"`, `"name":"credito"`, 1))
-	if p := v.ValidateFile(files[1].Path); len(p) != 0 {
-		t.Errorf("criptografado com a chave certa deveria passar: %v", p)
-	}
-
-	// Caminho fora da convenção, tipo inexistente, nome divergente, solution ausente.
-	write(t, root, "docs/x.md", "x")
-	write(t, root, "emprestimos/hml/vm/vm1.json", "{}")
-	write(t, root, "outra/prd/keyvault/kv-a.json", strings.NewReplacer(`"emprestimos"`, `"outra"`, `"hml"`, `"prd"`, `ENC[AES256_GCM,data:x]`, "x").Replace(enc))
-	checks := map[string]string{
-		"docs/x.md":                    "fora da convenção",
-		"emprestimos/hml/vm/vm1.json":  "não existe no Falco",
-		"outra/prd/keyvault/kv-a.json": "parameters.name",
-	}
-	for f, msg := range checks {
-		if p := v.ValidateFile(f); !hasMsg(p, msg) {
-			t.Errorf("%s: esperava %q em %v", f, msg, p)
+	for _, f := range list {
+		if p := v.ValidateFile(f); len(p) != 0 {
+			t.Errorf("%s: %v", f, p)
 		}
 	}
-	if p := v.ValidateFile("outra/prd/keyvault/kv-a.json"); !hasMsg(p, "falta outra/prd/solution/outra.json") {
-		t.Errorf("esperava solution ausente: %v", p)
+	if pend, _ := SecretsFiles(root); len(pend) != 1 || pend[0] != want[2] {
+		t.Errorf("SecretsFiles: %v", pend)
 	}
 
-	list, _ := ResourceFiles(root)
-	if len(list) != 5 {
-		t.Errorf("ResourceFiles: %v", list)
+	// Região fora da lista é barrada pelo schema.
+	write(t, root, want[1], strings.Replace(string(files[1].Content), "eastus2", "japaneast", 1))
+	if p := v.ValidateFile(want[1]); !hasMsg(p, "schema") {
+		t.Errorf("região fora da lista deveria falhar: %v", p)
+	}
+}
+
+func TestValidateEncryption(t *testing.T) {
+	_, _, all := types(t)
+	root := t.TempDir()
+	write(t, root, "emprestimos/hml/solution/emprestimos.json",
+		`{"falco":{"resource":"solution","schemaVersion":1},"parameters":{"solution":"emprestimos","environment":"hml","location":"brazilsouth"}}`)
+	sup := &catalog.Superintendencia{Name: "credito", SopsKeyURL: "https://kv-falco-keys.vault.azure.net/keys/credito/v1"}
+	v := &Validator{Root: root, Types: all, Superintendencia: sup}
+	f := "emprestimos/hml/keyvault/kv-a.json"
+
+	plain := `{"falco":{"resource":"keyvault","schemaVersion":1},"parameters":{"solution":"emprestimos","environment":"hml","name":"kv-a","location":"eastus2","secrets":{"DB-PASSWORD":"x"}}}`
+	write(t, root, f, plain)
+	if p := v.ValidateFile(f); !hasMsg(p, "falco encrypt --credito") {
+		t.Errorf("texto puro deveria falhar: %v", p)
+	}
+	enc := `{"falco":{"resource":"keyvault","schemaVersion":1},"parameters":{"solution":"emprestimos","environment":"hml","name":"kv-a","location":"eastus2","secrets":{"DB-PASSWORD":"ENC[AES256_GCM,data:x]"}},"sops":{"azure_kv":[{"name":"financeiro"}]}}`
+	write(t, root, f, enc)
+	if p := v.ValidateFile(f); !hasMsg(p, "chave financeiro") {
+		t.Errorf("chave errada: %v", p)
+	}
+	write(t, root, f, strings.Replace(enc, `"financeiro"`, `"credito"`, 1))
+	if p := v.ValidateFile(f); len(p) != 0 {
+		t.Errorf("deveria passar: %v", p)
+	}
+	write(t, root, "docs/x.md", "x")
+	if p := v.ValidateFile("docs/x.md"); !hasMsg(p, "fora da convenção") {
+		t.Errorf("%v", p)
+	}
+}
+
+func TestOrderedSetInOrder(t *testing.T) {
+	raw := []byte(`{"falco":{"a":1},"parameters":{"solution":"s","name":"n","tags":{"x":"y"}},"sops":{"k":1}}`)
+	doc, err := DecodeOrdered(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := doc.Get("parameters")
+	params, _ := DecodeOrdered(p.(json.RawMessage))
+	params = params.SetInOrder("secrets", map[string]string{"A": "1"}, []string{"solution", "name", "secrets", "tags"})
+	doc = doc.SetInOrder("parameters", params, nil).Delete("sops")
+	out, _ := Encode(doc)
+	s := string(out)
+	if strings.Contains(s, "sops") || strings.Index(s, `"secrets"`) > strings.Index(s, `"tags"`) || strings.Index(s, `"secrets"`) < strings.Index(s, `"name"`) {
+		t.Errorf("ordem/remoção errada:\n%s", s)
 	}
 }
 

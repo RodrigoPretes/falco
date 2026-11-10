@@ -14,11 +14,15 @@ import (
 	"github.com/RodrigoPretes/falco/cli/internal/catalog"
 	"github.com/RodrigoPretes/falco/cli/internal/repo"
 	"github.com/RodrigoPretes/falco/cli/internal/resource"
+	"github.com/RodrigoPretes/falco/cli/internal/sops"
 	"github.com/RodrigoPretes/falco/cli/internal/wizard"
 )
 
 // Version é a tag do Falco deste binário (injetada no build: -ldflags "-X .../commands.Version=vX.Y.Z").
 var Version = "dev"
+
+// newSopsRunner cria o executor do sops (os testes trocam por um falso).
+var newSopsRunner = func() sops.Runner { return sops.CLI{} }
 
 // ErrCancelled é devolvido quando o dev cancela o modo interativo.
 var ErrCancelled = wizard.ErrCancelled
@@ -26,6 +30,8 @@ var ErrCancelled = wizard.ErrCancelled
 type app struct {
 	types   []catalog.ResourceType
 	sups    []catalog.Superintendencia
+	regions catalog.Regions
+	sops    sops.Runner
 	supFlag string
 }
 
@@ -86,13 +92,17 @@ func NewRoot() (*cobra.Command, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &app{types: types, sups: sups}
+	regions, err := catalog.LoadRegions(falco.Regions)
+	if err != nil {
+		return nil, err
+	}
+	a := &app{types: types, sups: sups, regions: regions, sops: newSopsRunner()}
 
 	root := &cobra.Command{
 		Use:   "falco",
 		Short: "Falco — infraestrutura como código das superintendências",
 		Long: "Gera os JSONs de recurso no repositório da superintendência (sem Terraform, sem falar com o Azure).\n" +
-			"Sem argumentos: modo interativo (solution → ambiente → recurso → perguntas do recurso).",
+			"Sem argumentos: modo interativo (solution → ambiente → região → recurso → nome).",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
@@ -100,7 +110,7 @@ func NewRoot() (*cobra.Command, error) {
 	}
 	root.PersistentFlags().StringVarP(&a.supFlag, "superintendencia", "s", "",
 		"superintendência (padrão: nome do repositório no remote origin)")
-	root.AddCommand(a.newCmd(), a.encryptCmd(), a.editCmd(), a.validateCmd(), a.initCmd(), a.versionCmd())
+	root.AddCommand(a.newCmd(), a.encryptCmd(), a.secretsCmd(), a.editCmd(), a.validateCmd(), a.initCmd(), a.versionCmd())
 	return root, nil
 }
 
@@ -120,6 +130,7 @@ func (a *app) runWizard(cmd *cobra.Command) error {
 		Sup:        rc.sup.Name,
 		SupDisplay: rc.sup.DisplayName,
 		Types:      a.types,
+		Regions:    a.regions,
 		Accessible: accessible(),
 	}
 	req, err := w.Run()
@@ -139,26 +150,29 @@ func (a *app) write(cmd *cobra.Command, rc repoCtx, req resource.Request) error 
 	}
 	out := cmd.OutOrStdout()
 	fmt.Fprintln(out)
+	var main, secrets string
 	for _, f := range files {
-		fmt.Fprintf(out, "✔ criado %s\n", f.Path)
-	}
-	main := files[len(files)-1].Path
-	secrets := wizard.SecretNames(req)
-	steps := []string{}
-	if len(secrets) > 0 {
-		pending := 0
-		if m, ok := req.Values["secrets"].(map[string]string); ok {
-			for _, v := range m {
-				if v == resource.Placeholder {
-					pending++
-				}
+		note := ""
+		switch f.Kind {
+		case resource.KindSecrets:
+			secrets = f.Path
+			note = "   (variáveis em texto puro — NÃO vai para o Git)"
+		case resource.KindSolution:
+			main = f.Path
+			note = fmt.Sprintf("   (resource group %s em %s)", req.Ctx.ResourceGroup(), a.regions.ResourceGroup)
+		default:
+			main = f.Path
+			if req.Ctx.Region != "" {
+				note = "   (região " + req.Ctx.Region + ")"
 			}
 		}
-		if pending > 0 {
-			steps = append(steps, fmt.Sprintf("Preencha os valores de %s em %s (onde está %s)",
-				strings.Join(secrets, ", "), main, resource.Placeholder))
-		}
-		steps = append(steps, fmt.Sprintf("falco encrypt --%s %s", rc.sup.Name, main))
+		fmt.Fprintf(out, "✔ criado %s%s\n", f.Path, note)
+	}
+	steps := []string{}
+	if secrets != "" {
+		steps = append(steps,
+			fmt.Sprintf("Escreva as variáveis em %s (\"NOME\": \"valor real\"; o arquivo explica)", secrets),
+			fmt.Sprintf("falco encrypt --%s %s", rc.sup.Name, main))
 	}
 	branch := "feat/" + req.Ctx.Solution
 	if req.Name != "" {

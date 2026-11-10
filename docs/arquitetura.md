@@ -3,10 +3,13 @@
 ```mermaid
 flowchart LR
     subgraph DEV["Máquina do dev da superintendência"]
-        CLI["falco (CLI)<br/>solution → ambiente → recurso → perguntas"]
+        CLI["falco (CLI)<br/>solution → ambiente → região → recurso"]
         JSON["JSON do recurso<br/>solution/env/tipo/nome.json"]
+        SEC["recurso.secrets.json<br/>(texto puro, fora do Git)"]
         SOPS["falco encrypt --&lt;sup&gt;<br/>chave da superintendência"]
-        CLI --> JSON --> SOPS
+        CLI --> JSON
+        CLI --> SEC --> SOPS
+        JSON --> SOPS
     end
 
     subgraph SQ["GitHub · RodrigoPretes/&lt;sup&gt; (privado)<br/>financeiro · credito · estrategia"]
@@ -78,7 +81,9 @@ flowchart LR
 |---|---|---|
 | Repositório | `<sup>` | `RodrigoPretes/credito` |
 | JSON | `<solution>/<env>/<tipo>/<nome>.json` | `emprestimos/hml/keyvault/kv-credito-emprestim-hml.json` |
-| Resource group | `rg-<sup>-<solution>-<env>` | `rg-credito-emprestimos-hml` |
+| Resource group | `rg-<sup>-<solution>-<env>`, sempre em `brazilsouth` | `rg-credito-emprestimos-hml` |
+| Região dos recursos | escolhida na CLI; padrão `eastus2` (hml) / `brazilsouth` (prd) — `config/regions.json` | KV em `eastus2` dentro do RG brasileiro |
+| Variáveis de um recurso | `<recurso>.secrets.json` (texto puro, `.gitignore`) → `falco encrypt` → `parameters.secrets` criptografado | `kv-credito-pix-hml.secrets.json` |
 | Identidade da pipeline | `id-falco-<sup>-<env>` | `id-falco-credito-hml` |
 | Chave SOPS | `<sup>` em `kv-falco-keys` | `credito` |
 | Grupo de devs | `grp-falco-<sup>-devs` | `grp-falco-credito-devs` |

@@ -29,7 +29,7 @@ func TestLoadTypesFromRepo(t *testing.T) {
 		}
 	}
 	kinds := map[string]Kind{"sku_name": KindEnum, "public_network_access_enabled": KindBoolean, "secrets": KindSecrets,
-		"secret_readers": KindStringList, "tags": KindStringMap, "location": KindString}
+		"secret_readers": KindStringList, "tags": KindStringMap, "location": KindRegion}
 	for name, k := range kinds {
 		f, _ := kv.Field(name)
 		if f.Kind != k {

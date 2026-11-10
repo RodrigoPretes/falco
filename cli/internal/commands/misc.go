@@ -15,6 +15,7 @@ import (
 	"github.com/RodrigoPretes/falco/cli/internal/catalog"
 	"github.com/RodrigoPretes/falco/cli/internal/repo"
 	"github.com/RodrigoPretes/falco/cli/internal/resource"
+	"github.com/RodrigoPretes/falco/cli/internal/secretsfile"
 )
 
 func (a *app) validateCmd() *cobra.Command {
@@ -57,6 +58,12 @@ func (a *app) validateCmd() *cobra.Command {
 			for _, p := range problems {
 				fmt.Fprintf(out, "✘ %s\n", p)
 			}
+			if pending, err := resource.SecretsFiles(rc.root); err == nil {
+				for _, f := range pending {
+					fmt.Fprintf(out, "⚠ %s: variáveis ainda não criptografadas (falco encrypt --%s %s)\n",
+						f, rc.sup.Name, secretsfile.ResourceFor(f))
+				}
+			}
 			if len(problems) > 0 {
 				return fmt.Errorf("%d problema(s) em %d arquivo(s)", len(problems), len(files))
 			}
@@ -75,7 +82,7 @@ func (a *app) initCmd() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "init [superintendencia]",
-		Short: "Cria a estrutura do repositório de uma superintendência (workflow, .sops.yaml, README)",
+		Short: "Cria a estrutura do repositório de uma superintendência (workflow, .sops.yaml, .gitignore, README)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cwd, _ := os.Getwd()

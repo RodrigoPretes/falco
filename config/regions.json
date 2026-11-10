@@ -1,0 +1,14 @@
+{
+  "_leia-me": "Regiões oferecidas pela CLI. O resource group da solution fica sempre em resource_group; a região escolhida vale para os recursos. Ao mudar a lista, atualize o enum de location nos schemas (teste da CLI confere).",
+  "resource_group": "brazilsouth",
+  "defaults": { "hml": "eastus2", "prd": "brazilsouth" },
+  "regions": [
+    { "name": "brazilsouth", "label": "Brasil Sul" },
+    { "name": "eastus2", "label": "EUA Leste 2" },
+    { "name": "eastus", "label": "EUA Leste" },
+    { "name": "centralus", "label": "EUA Central" },
+    { "name": "southcentralus", "label": "EUA Centro-Sul" },
+    { "name": "westus2", "label": "EUA Oeste 2" },
+    { "name": "westus3", "label": "EUA Oeste 3" }
+  ]
+}

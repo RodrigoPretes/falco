@@ -52,10 +52,17 @@
           "x-falco-suggest": "kv-{superintendencia}-{solution}-{environment}"
         },
         "location": {
-          "type": "string",
-          "default": "brazilsouth",
-          "description": "Região do Azure.",
-          "x-falco-prompt": "Região do Azure"
+          "description": "Região do Key Vault (o resource group fica sempre em brazilsouth).",
+          "x-falco-kind": "region",
+          "enum": [
+            "brazilsouth",
+            "eastus2",
+            "eastus",
+            "centralus",
+            "southcentralus",
+            "westus2",
+            "westus3"
+          ]
         },
         "sku_name": {
           "description": "SKU do cofre (premium = chaves em HSM).",
@@ -73,7 +80,7 @@
           "default": true
         },
         "secrets": {
-          "description": "Variáveis de ambiente. Os valores DEVEM estar criptografados (falco encrypt --<superintendencia>).",
+          "description": "Variáveis de ambiente. Os valores DEVEM estar criptografados: preencha o <nome>.secrets.json e rode falco encrypt --<superintendencia>.",
           "type": "object",
           "propertyNames": {
             "pattern": "^[a-zA-Z0-9-]{1,127}$"

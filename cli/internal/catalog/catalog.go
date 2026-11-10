@@ -75,6 +75,7 @@ const (
 	KindSecrets    Kind = "secrets"     // objeto nome -> valor criptografado (x-falco-kind: secrets)
 	KindStringList Kind = "string-list" // array de strings
 	KindStringMap  Kind = "string-map"  // objeto com valores string (ex.: tags)
+	KindRegion     Kind = "region"      // região do recurso (x-falco-kind: region): vem do passo "Região" da CLI
 )
 
 // Campos preenchidos pela CLI a partir do contexto (não são perguntados).
@@ -97,11 +98,28 @@ type Field struct {
 	ItemPattern string // para string-list
 	KeyPattern  string // para secrets / string-map (propertyNames.pattern)
 	Suggest     string // x-falco-suggest, ex.: kv-{superintendencia}-{solution}-{environment}
+	Ask         bool   // x-falco-ask: pergunta mesmo sendo opcional (por padrão só os obrigatórios são perguntados)
 }
 
-// IsContext diz se o campo é preenchido pelo contexto (solution/environment).
+// IsContext diz se o campo é preenchido pelo contexto (solution/environment/região).
 func (f Field) IsContext() bool {
-	return f.Name == FieldSolution || f.Name == FieldEnvironment
+	return f.Name == FieldSolution || f.Name == FieldEnvironment || f.Kind == KindRegion
+}
+
+// Asked diz se a CLI pergunta o campo no modo interativo: obrigatórios e x-falco-ask (fora os de contexto e o nome).
+// Os demais são gravados com o default do schema e o dev edita no arquivo se quiser.
+func (f Field) Asked() bool {
+	return !f.IsContext() && f.Name != FieldName && (f.Required || f.Ask)
+}
+
+// SecretsField devolve o campo de segredos do tipo (x-falco-kind: secrets), se houver.
+func (t ResourceType) SecretsField() (Field, bool) {
+	for _, f := range t.Fields {
+		if f.Kind == KindSecrets {
+			return f, true
+		}
+	}
+	return Field{}, false
 }
 
 // ResourceType é um tipo de recurso do Falco (schemas/<tipo>.schema.json + stacks/<tipo>).
@@ -191,6 +209,7 @@ type jsonSchema struct {
 	Prompt      string                     `json:"x-falco-prompt"`
 	Suggest     string                     `json:"x-falco-suggest"`
 	FalcoKind   string                     `json:"x-falco-kind"`
+	FalcoAsk    bool                       `json:"x-falco-ask"`
 }
 
 // ParseType interpreta um schema do Falco.
@@ -245,11 +264,20 @@ func ParseType(name string, raw []byte) (ResourceType, error) {
 			Default:     p.Default,
 			Pattern:     p.Pattern,
 			Suggest:     p.Suggest,
+			Ask:         p.FalcoAsk,
+		}
+		if f.Default == nil && p.Const != nil {
+			f.Default = p.Const
 		}
 		if f.Prompt == "" {
 			f.Prompt = key
 		}
 		switch {
+		case p.FalcoKind == "region":
+			f.Kind = KindRegion
+			for _, e := range p.Enum {
+				f.Enum = append(f.Enum, fmt.Sprint(e))
+			}
 		case len(p.Enum) > 0:
 			f.Kind = KindEnum
 			for _, e := range p.Enum {

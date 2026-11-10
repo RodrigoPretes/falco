@@ -12,6 +12,7 @@ os recursos. Quem cria é o Falco.
     <tipo>/<nome>.json        # ex.: keyvault/kv-{{.Name}}-emprestimos-hml.json
 .github/workflows/falco.yml   # só chama o workflow reutilizável do Falco
 .sops.yaml                    # chave de criptografia da superintendência
+.gitignore                    # *.secrets.json (variáveis em texto puro) nunca vão para o Git
 ```
 
 ## Como criar um recurso
@@ -19,10 +20,13 @@ os recursos. Quem cria é o Falco.
 Pré-requisitos: CLI `falco` (Releases do repositório Falco), `sops`, `az login` e estar no grupo
 `grp-falco-{{.Name}}-devs` (dá acesso à chave de criptografia).
 
-1. `falco` → escolha a solution (ou crie uma nova), o ambiente, o tipo de recurso e responda as perguntas.
-2. Preencha os valores das variáveis de ambiente em `secrets` (onde está `PREENCHA`).
-   O Key Vault só aceita letras, números e hífen no nome do segredo (sem `_`).
-3. Criptografe: `falco encrypt --{{.Name}} <arquivo>.json` (para alterar depois: `falco edit --{{.Name}} <arquivo>`).
+1. `falco` → escolha a solution (ou crie uma nova), o ambiente, a **região** (padrão: `eastus2` em HML,
+   `brazilsouth` em PRD; o resource group fica sempre em `brazilsouth`), o tipo de recurso e o nome.
+2. Key Vault: a CLI cria `<nome>.secrets.json` ao lado do JSON do cofre. Escreva ali as variáveis
+   (`"NOME": "valor real"`; nome só com letras, números e hífen). Esse arquivo **não vai para o Git**.
+3. `falco encrypt --{{.Name}} <arquivo do Key Vault>.json`: grava os valores criptografados no JSON e apaga o
+   `.secrets.json`. Para mudar as variáveis depois: `falco secrets --{{.Name}} <arquivo>` (recria o arquivo com os
+   valores atuais), edite e rode o `encrypt` de novo.
 4. `falco validate`, crie uma branch, faça commit e abra PR para a `main`.
 5. O PR roda validação + `terraform plan` em HML e PRD. O resumo de cada plan é comentado no PR.
 6. Depois do merge, o Falco aplica HML e abre uma issue pedindo aprovação de PRD.

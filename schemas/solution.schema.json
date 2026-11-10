@@ -45,10 +45,9 @@
           ]
         },
         "location": {
-          "type": "string",
-          "default": "brazilsouth",
-          "description": "Região do Azure.",
-          "x-falco-prompt": "Região do Azure"
+          "description": "Região do resource group: sempre brazilsouth (metadados e permissões no Brasil).",
+          "const": "brazilsouth",
+          "default": "brazilsouth"
         },
         "tags": {
           "type": "object",

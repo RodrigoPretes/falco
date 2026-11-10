@@ -1,5 +1,5 @@
-// Package wizard é o modo interativo da CLI: solution → ambiente → tipo → perguntas do tipo.
-// As perguntas de cada tipo vêm do schema (x-falco-prompt, enum, default, description).
+// Package wizard é o modo interativo da CLI: solution → ambiente → região → tipo → nome → campos obrigatórios.
+// As perguntas de cada tipo vêm do schema (x-falco-prompt, enum, default, description, x-falco-ask).
 package wizard
 
 import (
@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strings"
 
 	"github.com/charmbracelet/huh"
@@ -24,12 +23,12 @@ const newSolution = "\x00nova"
 
 // Wizard guarda o contexto fixo da sessão.
 type Wizard struct {
-	Root        string
-	Sup         string // nome técnico (credito)
-	SupDisplay  string // nome de exibição (Crédito)
-	Types       []catalog.ResourceType
-	Accessible  bool // modo texto puro (leitores de tela, terminais sem suporte, testes)
-	solutionTyp catalog.ResourceType
+	Root       string
+	Sup        string // nome técnico (credito)
+	SupDisplay string // nome de exibição (Crédito)
+	Types      []catalog.ResourceType
+	Regions    catalog.Regions
+	Accessible bool // modo texto puro (leitores de tela, terminais sem suporte, testes)
 }
 
 // oneByteReader lê 1 byte por vez: no modo acessível o huh cria um leitor bufferizado por pergunta, e com stdin
@@ -82,6 +81,19 @@ func (w *Wizard) input(title, desc, def string, validate func(string) error) (st
 	return value, validate(value)
 }
 
+// selectOne pergunta uma opção com a primeira (ou def) pré-selecionada. As opções vêm com o padrão primeiro, então
+// no modo acessível o "1" é sempre o padrão.
+func (w *Wizard) selectOne(title, desc string, opts []huh.Option[string], def string) (string, error) {
+	value := def
+	if value == "" && len(opts) > 0 {
+		value = opts[0].Value
+	}
+	if err := w.ask(huh.NewSelect[string]().Title(title).Description(desc).Options(opts...).Value(&value)); err != nil {
+		return "", err
+	}
+	return value, nil
+}
+
 // Run conduz as perguntas e devolve o pedido (ainda sem gravar nada).
 func (w *Wizard) Run() (resource.Request, error) {
 	var req resource.Request
@@ -89,8 +101,8 @@ func (w *Wizard) Run() (resource.Request, error) {
 	if !ok {
 		return req, errors.New("schema do tipo solution não encontrado")
 	}
-	w.solutionTyp = solType
 	req.SolutionType = solType
+	req.SupDisplay = w.SupDisplay
 	req.Ctx.Superintendencia = w.Sup
 
 	fmt.Printf("Falco · superintendência %s\n\n", w.SupDisplay)
@@ -102,16 +114,13 @@ func (w *Wizard) Run() (resource.Request, error) {
 	}
 	choice := newSolution
 	if len(solutions) > 0 {
-		choice = solutions[0]
 		opts := []huh.Option[string]{}
 		for _, s := range solutions {
 			opts = append(opts, huh.NewOption(s, s))
 		}
 		opts = append(opts, huh.NewOption("+ nova solution", newSolution))
-		if err := w.ask(huh.NewSelect[string]().
-			Title("Solution").
-			Description("Projeto da superintendência onde o recurso vai ficar (vira o resource group).").
-			Options(opts...).Value(&choice)); err != nil {
+		if choice, err = w.selectOne("Solution",
+			"Projeto da superintendência onde o recurso vai ficar (vira o resource group).", opts, ""); err != nil {
 			return req, err
 		}
 	}
@@ -131,18 +140,35 @@ func (w *Wizard) Run() (resource.Request, error) {
 	req.Ctx.Solution = choice
 
 	// 2. Ambiente
-	env := resource.Environments[0]
 	envOpts := []huh.Option[string]{}
 	for _, e := range resource.Environments {
 		envOpts = append(envOpts, huh.NewOption(resource.EnvironmentLabel(e), e))
 	}
-	if err := w.ask(huh.NewSelect[string]().Title("Ambiente").Options(envOpts...).Value(&env)); err != nil {
+	if req.Ctx.Environment, err = w.selectOne("Ambiente", "", envOpts, ""); err != nil {
 		return req, err
 	}
-	req.Ctx.Environment = env
+	env := req.Ctx.Environment
+
+	// 3. Região (padrão do ambiente primeiro)
+	def := w.Regions.Default(env)
+	regionOpts := []huh.Option[string]{}
+	for _, r := range w.Regions.List {
+		label := fmt.Sprintf("%s — %s", r.Name, r.Label)
+		if r.Name == def {
+			label += fmt.Sprintf(" (padrão %s)", env)
+			regionOpts = append([]huh.Option[string]{huh.NewOption(label, r.Name)}, regionOpts...)
+			continue
+		}
+		regionOpts = append(regionOpts, huh.NewOption(label, r.Name))
+	}
+	if req.Ctx.Region, err = w.selectOne("Região",
+		fmt.Sprintf("Onde os recursos vão ficar. O resource group fica sempre em %s.", w.Regions.ResourceGroup),
+		regionOpts, def); err != nil {
+		return req, err
+	}
 	solMissing := !repo.Exists(w.Root, resource.SolutionFilePath(req.Ctx))
 
-	// 3. Tipo de recurso
+	// 4. Tipo de recurso
 	typeOpts := []huh.Option[string]{}
 	for _, t := range w.Types {
 		if t.Name != "solution" {
@@ -155,31 +181,29 @@ func (w *Wizard) Run() (resource.Request, error) {
 	if len(typeOpts) == 0 {
 		return req, fmt.Errorf("a solution %s já existe em %s e não há outros tipos de recurso", req.Ctx.Solution, env)
 	}
-	typeName := typeOpts[0].Value
 	desc := ""
 	if solMissing {
-		desc = fmt.Sprintf("A solution %s ainda não existe em %s: o JSON dela (resource group %s) será criado junto.",
-			req.Ctx.Solution, env, req.Ctx.ResourceGroup())
+		desc = fmt.Sprintf("A solution %s ainda não existe em %s: o JSON dela (resource group %s, em %s) será criado junto.",
+			req.Ctx.Solution, env, req.Ctx.ResourceGroup(), w.Regions.ResourceGroup)
 	}
-	if err := w.ask(huh.NewSelect[string]().Title("Tipo de recurso").Description(desc).Options(typeOpts...).Value(&typeName)); err != nil {
+	typeName, err := w.selectOne("Tipo de recurso", desc, typeOpts, "")
+	if err != nil {
 		return req, err
 	}
 	req.Type, _ = catalog.FindType(w.Types, typeName)
 
-	// 4. Nome do recurso
+	// 5. Nome do recurso
 	if f, ok := req.Type.Field(catalog.FieldName); ok {
-		name, err := w.input(f.Prompt, f.Description, resource.Suggest(f, req.Ctx),
-			func(s string) error { _, err := resource.ParseValue(f, s); return err })
-		if err != nil {
+		if req.Name, err = w.input(f.Prompt, f.Description, resource.Suggest(f, req.Ctx),
+			func(s string) error { _, err := resource.ParseValue(f, s); return err }); err != nil {
 			return req, err
 		}
-		req.Name = name
 	}
 
-	// 5. Parâmetros do tipo
-	req.Values = map[string]any{}
+	// 6. Só os campos obrigatórios (ou x-falco-ask); o resto vai com o default do schema e é editável no arquivo.
+	req.Values = resource.Defaults(req.Type)
 	for _, f := range req.Type.Fields {
-		if f.IsContext() || f.Name == catalog.FieldName {
+		if !f.Asked() {
 			continue
 		}
 		v, err := w.askField(f)
@@ -188,17 +212,23 @@ func (w *Wizard) Run() (resource.Request, error) {
 		}
 		if v != nil {
 			req.Values[f.Name] = v
+		} else {
+			delete(req.Values, f.Name)
 		}
 	}
 
-	// 6. Confirmação
+	// 7. Confirmação
 	files, err := resource.Plan(w.Root, req)
 	if err != nil {
 		return req, err
 	}
 	var paths []string
 	for _, f := range files {
-		paths = append(paths, "  "+f.Path)
+		line := "  " + f.Path
+		if f.Kind == resource.KindSecrets {
+			line += "   (variáveis em texto puro, fora do Git)"
+		}
+		paths = append(paths, line)
 	}
 	ok = true
 	if err := w.ask(huh.NewConfirm().
@@ -221,28 +251,24 @@ func (w *Wizard) askField(f catalog.Field) (any, error) {
 	}
 	switch f.Kind {
 	case catalog.KindEnum:
-		value := ""
+		def := ""
 		if f.Default != nil {
-			value = fmt.Sprint(f.Default)
-		} else if f.Required && len(f.Enum) > 0 {
-			value = f.Enum[0]
+			def = fmt.Sprint(f.Default)
 		}
 		opts := []huh.Option[string]{}
 		if !f.Required && f.Default == nil {
 			opts = append(opts, huh.NewOption("(não definir)", ""))
 		}
 		for _, e := range f.Enum {
-			label := e
-			if fmt.Sprint(f.Default) == e {
-				label += " (padrão)"
+			if e == def {
+				opts = append([]huh.Option[string]{huh.NewOption(e+" (padrão)", e)}, opts...)
+				continue
 			}
-			opts = append(opts, huh.NewOption(label, e))
+			opts = append(opts, huh.NewOption(e, e))
 		}
-		if err := w.ask(huh.NewSelect[string]().Title(f.Prompt).Description(f.Description).Options(opts...).Value(&value)); err != nil {
+		value, err := w.selectOne(f.Prompt, f.Description, opts, def)
+		if err != nil || value == "" {
 			return nil, err
-		}
-		if value == "" {
-			return nil, nil
 		}
 		return value, nil
 
@@ -255,14 +281,8 @@ func (w *Wizard) askField(f catalog.Field) (any, error) {
 		return value, nil
 
 	case catalog.KindSecrets:
-		text, err := w.input(title,
-			"Nomes separados por vírgula (ex.: DB-PASSWORD, API-KEY). Só letras, números e hífen.\n"+
-				"Os valores ficam como "+resource.Placeholder+": preencha no arquivo e depois rode falco encrypt.",
-			"", func(s string) error { _, err := resource.ParseValue(f, s); return err })
-		if err != nil {
-			return nil, err
-		}
-		return resource.ParseValue(f, text)
+		// Segredos nunca no terminal: vão para o <recurso>.secrets.json.
+		return nil, nil
 
 	default:
 		text := ""
@@ -282,16 +302,4 @@ func (w *Wizard) askField(f catalog.Field) (any, error) {
 		}
 		return resource.ParseValue(f, text)
 	}
-}
-
-// SecretNames devolve os nomes dos segredos de um pedido (para os próximos passos).
-func SecretNames(req resource.Request) []string {
-	var out []string
-	if m, ok := req.Values["secrets"].(map[string]string); ok {
-		for k := range m {
-			out = append(out, k)
-		}
-	}
-	sort.Strings(out)
-	return out
 }

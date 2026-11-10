@@ -14,6 +14,11 @@ var Schemas embed.FS
 //go:embed all:config/superintendencias
 var Superintendencias embed.FS
 
+// Regions é a lista de regiões da CLI e os padrões por ambiente (config/regions.json).
+//
+//go:embed config/regions.json
+var Regions []byte
+
 // Templates do repositório de uma superintendência (falco init).
 //
 //go:embed all:templates/superintendencia

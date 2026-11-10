@@ -14,6 +14,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/RodrigoPretes/falco/cli/internal/catalog"
+	"github.com/RodrigoPretes/falco/cli/internal/secretsfile"
 )
 
 // PathRE é a convenção de caminho (igual ao PATH_RE do scripts/falco-run.sh).
@@ -36,7 +37,7 @@ type Validator struct {
 }
 
 // ResourceFiles lista os arquivos de recurso do repositório: tudo dentro de pastas da raiz que não começam com
-// ".", exceto .gitkeep (mesmo critério do pathspec do falco-run.sh).
+// ".", exceto .gitkeep e os <recurso>.secrets.json (texto puro, fora do Git).
 func ResourceFiles(root string) ([]string, error) {
 	var out []string
 	entries, err := os.ReadDir(root)
@@ -51,7 +52,7 @@ func ResourceFiles(root string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			if d.IsDir() || d.Name() == ".gitkeep" {
+			if d.IsDir() || d.Name() == ".gitkeep" || secretsfile.IsSecretsFile(d.Name()) {
 				return nil
 			}
 			rel, err := filepath.Rel(root, p)
@@ -176,17 +177,46 @@ func (v *Validator) ValidateFile(rel string) []Problem {
 	return probs
 }
 
-// PendingSecrets devolve os nomes dos segredos ainda com placeholder ou vazios (ordenados).
+// PendingSecrets devolve os nomes dos segredos ainda com o valor de exemplo ou vazios (ordenados).
 func PendingSecrets(secrets map[string]any) []string {
 	var out []string
 	for k, val := range secrets {
 		s, _ := val.(string)
-		if strings.TrimSpace(s) == "" || s == Placeholder {
+		if strings.TrimSpace(s) == "" || s == secretsfile.ExampleValue || s == "PREENCHA" {
 			out = append(out, k)
 		}
 	}
 	sort.Strings(out)
 	return out
+}
+
+// SecretsFiles lista os <recurso>.secrets.json do repositório (segredos em texto puro aguardando o falco encrypt).
+func SecretsFiles(root string) ([]string, error) {
+	var out []string
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		err := filepath.WalkDir(filepath.Join(root, e.Name()), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !secretsfile.IsSecretsFile(d.Name()) {
+				return err
+			}
+			rel, err := filepath.Rel(root, p)
+			if err == nil {
+				out = append(out, filepath.ToSlash(rel))
+			}
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 func allEncrypted(secrets map[string]any) bool {

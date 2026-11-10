@@ -78,6 +78,10 @@ changed_in_env() { # JSONs adicionados/modificados no ambiente $ENV_FILTER
 # ---------------------------------------------------------------- validate
 validate_file() {
   local f="$1" path="$SUP_DIR/$1"
+  if [[ "$f" == *.secrets.json ]]; then
+    fail "$f: arquivo de variáveis em TEXTO PURO no Git. Remova do repositório e TROQUE os valores (já estão no histórico). O falco encrypt apaga esse arquivo; ele fica no .gitignore."
+    return
+  fi
   if [[ ! "$f" =~ $PATH_RE ]]; then
     fail "$f: caminho fora da convenção <solution>/<hml|prd>/<tipo>/<nome>.json"
     return

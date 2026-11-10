@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/RodrigoPretes/falco/cli/internal/catalog"
+	"github.com/RodrigoPretes/falco/cli/internal/secretsfile"
 )
 
 // ParseValue converte o texto digitado para o tipo do campo e valida pelo pattern do schema.
@@ -15,7 +16,7 @@ import (
 //
 //	string-list: "a, b, c"
 //	string-map:  "chave=valor, outra=valor"
-//	secrets:     "NOME-1, NOME-2" (os valores ficam com o placeholder PREENCHA)
+//	secrets:     "NOME-1, NOME-2=valor" (sem valor: o exemplo do arquivo de segredos, para o dev preencher)
 func ParseValue(f catalog.Field, text string) (any, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -64,7 +65,7 @@ func ParseValue(f catalog.Field, text string) (any, error) {
 				return nil, fmt.Errorf("%w — o Key Vault só aceita letras, números e hífen", err)
 			}
 			if !hasValue {
-				value = Placeholder
+				value = secretsfile.ExampleValue
 			}
 			out[name] = strings.TrimSpace(value)
 		}
@@ -116,7 +117,7 @@ func match(pattern, value, field string) error {
 }
 
 // ApplySet aplica um "--set chave=valor" sobre values. Para objetos dá para setar uma entrada:
-// --set secrets.DB-PASSWORD=PREENCHA, --set tags.time=credito.
+// --set secrets.DB-PASSWORD=valor, --set tags.time=credito.
 func ApplySet(t catalog.ResourceType, values map[string]any, expr string) error {
 	key, text, ok := strings.Cut(expr, "=")
 	if !ok {

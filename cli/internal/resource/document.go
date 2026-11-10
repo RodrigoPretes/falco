@@ -12,9 +12,6 @@ import (
 	"github.com/RodrigoPretes/falco/cli/internal/catalog"
 )
 
-// Placeholder é o valor gravado nos segredos para o dev preencher antes do `falco encrypt`.
-const Placeholder = "PREENCHA"
-
 // Environments são os ambientes do Falco, na ordem de exibição.
 var Environments = []string{"hml", "prd"}
 
@@ -34,6 +31,7 @@ type Context struct {
 	Superintendencia string
 	Solution         string
 	Environment      string
+	Region           string // região dos recursos (o RG da solution tem região fixa, ver config/regions.json)
 }
 
 // ResourceGroup é o nome do resource group da solution no ambiente (convenção do modules/solution).
@@ -121,6 +119,8 @@ func Build(t catalog.ResourceType, ctx Context, name string, values map[string]a
 			params = append(params, KV{f.Name, ctx.Environment})
 		case f.Name == catalog.FieldName:
 			params = append(params, KV{f.Name, name})
+		case f.Kind == catalog.KindRegion:
+			params = append(params, KV{f.Name, ctx.Region})
 		default:
 			if v, ok := values[f.Name]; ok {
 				params = append(params, KV{f.Name, v})
