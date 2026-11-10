@@ -112,6 +112,13 @@ jobs:
           path: repo
           ref: ${{ steps.gate.outputs.head-sha }}
           fetch-depth: 0
+      # Valida de novo com o código confiável: o "plan verde" do PR veio do workflow que está NO PR (o GitHub roda o
+      # workflow do branch no pull_request), então não serve de prova. O apply ainda roda o Checkov antes de aplicar.
+      - id: validate
+        if: steps.gate.outputs.proceed == 'true'
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
+        with:
+          command: validate
       - id: hml
         if: steps.gate.outputs.proceed == 'true' && contains(steps.gate.outputs.envs, 'hml')
         uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
@@ -134,7 +141,8 @@ jobs:
         with:
           command: report
           report-context: >-
-            {"gate": "${{ steps.gate.outcome }}", "hml": "${{ steps.hml.outcome }}",
+            {"gate": "${{ steps.gate.outcome }}", "validate": "${{ steps.validate.outcome }}",
+             "hml": "${{ steps.hml.outcome }}",
              "prd": "${{ steps.prd.outcome }}", "merge": "${{ steps.merge.outcome }}"}
 
   apply-hml:

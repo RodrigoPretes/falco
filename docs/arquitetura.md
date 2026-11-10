@@ -126,7 +126,10 @@ está na infraestrutura; se o apply falhar, o PR continua aberto e a correção 
    aberto, sem draft, sem fork, sem conflito; **em dia com a `main`** (`behind_by == 0`, então o plan revisado é o que
    será aplicado); **plan verde no commit atual**; aprovação de PRD (provisório: *Approve* no commit atual de um
    aprovador de `approvers.prd`, ou o próprio aprovador comentando).
-3. Checkout exatamente do commit checado → `falco-run.sh apply hml` → `apply prd` (para na primeira falha).
+3. Checkout exatamente do commit checado → `falco-run.sh validate` → `apply hml` → `apply prd` (para na primeira
+   falha; o apply roda o Checkov antes de aplicar). O "plan verde" do item 2 é só aviso cedo: no `pull_request` o
+   GitHub roda o workflow que está no PR, então quem tem escrita poderia trocá-lo por um que sempre passa. Por isso
+   a validação e o Checkov rodam de novo aqui com o código do Falco, e o gate recusa PR que mexe em `.github/`.
 4. `scripts/gh/merge.sh`: merge preso ao commit aplicado (`sha`), apaga o branch.
 5. `scripts/gh/report.sh apply`: comentário com o resultado (sempre, mesmo se algo falhou).
 

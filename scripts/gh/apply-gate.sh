@@ -5,7 +5,9 @@
 #   2. quem comentou é o autor do PR e tem escrita no repo
 #   3. PR aberto, não draft, base main, sem fork, sem conflito
 #   4. PR em dia com a main (o plan revisado = o que vai ser aplicado e mergeado)
-#   5. plan verde no commit atual do PR
+#   5. plan verde no commit atual do PR. Só para avisar cedo: esse run usa o workflow que está no PR (o GitHub roda
+#      o workflow do branch no pull_request), então NÃO é prova de nada. O job do falco apply valida de novo e o apply
+#      roda o Checkov com o código do Falco na tag. Por isso também: PR que mexe em .github/ não passa.
 #   6. aprovação de PRD (provisório: review "Approve" no commit atual de um aprovador de PRD, ou o próprio
 #      aprovador comentando). Vira regra por tipo de recurso na próxima etapa.
 # Nada é lido de comentários (podem ser editados por quem tem escrita): só da API do GitHub e do config do Falco.
@@ -98,15 +100,20 @@ fi
 # ---------------------------------------------------------------- arquivos e ambientes do PR
 files=$(gh api --paginate "repos/$repo/pulls/$pr/files" --jq '.[].filename')
 envs=$(grep -oE '^[^/.][^/]*/(hml|prd)/' <<< "$files" | cut -d/ -f2 | sort -u | paste -sd' ' || true)
+if grep -qE '^\.github/' <<< "$files"; then
+  refuse "o PR altera arquivos em \`.github/\` (workflow ou mascote): isso não passa pelo \`falco apply\`." \
+    "separe em dois PRs: a mudança em \`.github/\` (merge pelo botão, revisada) e a dos recursos (\`falco apply\`)."
+fi
 if [[ -z "$envs" ]]; then
   refuse "o PR não altera nenhum recurso (\`<solution>/<hml|prd>/...\`): não há o que aplicar." \
     "faça o merge pelo botão do PR."
 fi
 
 # ---------------------------------------------------------------- 5. plan verde no commit atual
-run=$(gh api "repos/$repo/actions/runs?event=pull_request&head_sha=$head_sha&per_page=50" --jq \
-  '[.workflow_runs[] | select(.path == ".github/workflows/falco.yml")] | sort_by(.created_at) | last
-   | if . == null then "none" else "\(.status) \(.conclusion) \(.html_url)" end')
+run=$(gh api "repos/$repo/actions/runs?event=pull_request&head_sha=$head_sha&per_page=50" \
+  | jq -r --arg repo "$repo" '[.workflow_runs[] | select(.path == ".github/workflows/falco.yml" and .head_repository.full_name == $repo)]
+      | sort_by(.created_at) | last
+      | if . == null then "none" else "\(.status) \(.conclusion) \(.html_url)" end')
 read -r run_status run_conclusion run_url <<< "$run"
 case "$run_status/$run_conclusion" in
   completed/success) echo "Plan do commit ${head_sha:0:7}: ok ($run_url)" ;;

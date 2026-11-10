@@ -2,7 +2,7 @@
 # Entrada: {mode, results[], ctx, pr, sha, author, commenter, envs[], approvers[], gate, merge, run_url, mascot}
 #   results[]: linhas do falco-run.sh (+ phase: validate|plan|apply)
 #   ctx (plan):  toJSON(needs) do workflow → {validate: {result}, plan: {result}}
-#   ctx (apply): {gate, hml, prd, merge} com o outcome de cada step
+#   ctx (apply): {gate, validate, hml, prd, merge} com o outcome de cada step
 
 def envname: if . == "hml" then "HML" elif . == "prd" then "PRD" else . end;
 def n($k): (.[$k] // 0);
@@ -116,7 +116,7 @@ def ats: map("@" + .) | join(" ");
            elif $o == "cancelled" then "cancelado" else "não executado" end)) | join("  \n")) + "\n";
   def applied_table: table($r.results | map(select(.phase == "apply" and .status != "error")));
   def apply_msg:
-    ($r.envs | map(outcome(.))) as $os
+    ($r.envs | map(outcome(.)) + [outcome("validate")]) as $os
     | if outcome("gate") == "failure" then
         header("Falco apply recusado ⛔"; "@\($r.commenter), nada foi aplicado.")
         + "\n" + (if ($r.gate // "") != "" then $r.gate

@@ -302,21 +302,25 @@ run_terraform() { # $1 = arquivo relativo, $2 = plan|apply
     echo '```'
   } >> "$SUMMARY"
 
+  # Policy-as-code sobre o plan, no plan E no apply: o apply não confia em checagem feita antes (no PR, o
+  # workflow que roda é o do próprio PR). soft-fail (policies/.checkov.yaml) → reprovações viram avisos.
+  local warnings="" ck_rc=0
+  if ! command -v checkov >/dev/null; then
+    fail "$f" "checkov não está instalado no runner (erro do Falco; avise a Plataforma)"
+    return 1
+  fi
+  checkov -f "$work/plan.json" --framework terraform_plan \
+    --config-file "$FALCO_DIR/policies/.checkov.yaml" --quiet --compact -o json > "$work/checkov.json" || ck_rc=$?
+  warnings=$(jq -r '(if type == "array" then .[] else . end) | .results.failed_checks[]?
+                    | "\(.check_id) \(.check_name) (\(.resource))"' "$work/checkov.json" 2>/dev/null || true)
+  [[ -n "$warnings" ]] && { echo "Checkov:"; echo "$warnings"; }
+  if (( ck_rc != 0 )); then
+    fail "$f" "policy-as-code (Checkov) reprovou o plan: ajuste os parâmetros ou peça exceção à Plataforma" \
+      "${warnings:-$(head -c 2000 "$work/checkov.json")}"
+    return 1
+  fi
+
   if [[ "$mode" == "plan" ]]; then
-    # Policy-as-code sobre o plan. soft-fail (policies/.checkov.yaml) → reprovações viram avisos.
-    local warnings="" ck_rc=0
-    if command -v checkov >/dev/null; then
-      checkov -f "$work/plan.json" --framework terraform_plan \
-        --config-file "$FALCO_DIR/policies/.checkov.yaml" --quiet --compact -o json > "$work/checkov.json" || ck_rc=$?
-      warnings=$(jq -r '(if type == "array" then .[] else . end) | .results.failed_checks[]?
-                        | "\(.check_id) \(.check_name) (\(.resource))"' "$work/checkov.json" 2>/dev/null || true)
-      [[ -n "$warnings" ]] && { echo "Checkov:"; echo "$warnings"; }
-      if (( ck_rc != 0 )); then
-        fail "$f" "policy-as-code (Checkov) reprovou o plan: ajuste os parâmetros ou peça exceção à Plataforma" \
-          "${warnings:-$(head -c 2000 "$work/checkov.json")}"
-        return 0
-      fi
-    fi
     result "$f" changes "" "" "$(jq -c --arg plan "$show" --arg w "$warnings" \
       '. + {plan: $plan} + (if $w != "" then {warnings: ($w | split("\n"))} else {} end)' <<< "$counts")"
     return 0

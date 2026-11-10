@@ -70,7 +70,7 @@ else
   echo "JSONs alterados em $ENV_NAME: $changed"
   case "$CMD" in
     plan)    tools="terraform sops checkov" ;;
-    apply)   tools="terraform sops" ;;
+    apply)   tools="terraform sops checkov" ;;   # Checkov de novo antes do apply (não confia no plan do PR)
     approve) tools="" ;;
   esac
   [[ "$changed" == "0" ]] && tools=""

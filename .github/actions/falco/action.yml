@@ -21,7 +21,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   report-context:
-    description: "report: JSON com o resultado dos jobs (plan: toJSON(needs)) ou dos steps (apply: {gate, hml, prd, merge})."
+    description: "report: JSON com o resultado dos jobs (plan: toJSON(needs)) ou dos steps (apply: {gate, validate, hml, prd, merge})."
     required: false
     default: "{}"
 
