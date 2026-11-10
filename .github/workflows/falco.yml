@@ -28,7 +28,7 @@ jobs:
         with:
           path: repo
           fetch-depth: 0
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.0
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
         with:
           command: validate
 
@@ -50,7 +50,7 @@ jobs:
         with:
           path: repo
           fetch-depth: 0
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.0
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
         with:
           command: plan
           environment: ${{ matrix.env }}
@@ -71,7 +71,7 @@ jobs:
         with:
           path: repo
           fetch-depth: 0
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.0
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
         with:
           command: apply
           environment: hml
@@ -91,7 +91,7 @@ jobs:
         with:
           path: repo
           fetch-depth: 0
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.0
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
         with:
           command: approve
           environment: prd
@@ -111,7 +111,7 @@ jobs:
         with:
           path: repo
           fetch-depth: 0
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.0
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
         with:
           command: apply
           environment: prd
