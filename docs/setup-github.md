@@ -18,7 +18,7 @@ O Falco só aceita o repo se existir `config/superintendencias/<repo>.json` com 
 | Recurso que falta | Compensação no Falco |
 |---|---|
 | Environments com *required reviewers* | Job `aprovação prd`: abre issue no repo da superintendência e espera `aprovado`/`rejeitado` de um aprovador listado em `config/superintendencias/<sup>.json` (no repo Falco, fora do alcance dela). Expira em 60 min; *Re-run failed jobs* pede de novo. |
-| Branch protection / rulesets | Step `Exigir PR mergeado`: num push na `main` com JSON alterado, o Falco recusa se o commit não veio de PR mergeado. |
+| Branch protection / rulesets | Step `Exigir PR mergeado`: num push na `main` com JSON alterado, o Falco recusa se o commit não veio de PR mergeado. O `falco apply` exige plan verde e PR em dia com a `main` antes de aplicar e mergear. |
 | *Required template* (Azure DevOps) | Credencial federada da identidade Azure presa ao `job_workflow_ref` do workflow do Falco na tag. Workflow escrito pela superintendência não consegue token. |
 
 ## 3. Infra base no Azure (uma vez)
@@ -64,5 +64,8 @@ scripts/release.sh vX.Y.Z                                               # fixa a
 FALCO_REF=refs/tags/vX.Y.Z scripts/bootstrap/onboard.sh <sup> identity  # credenciais da nova tag (cada superintendência)
 ```
 A tag também publica a CLI na Release (`.github/workflows/cli-release.yml`). Depois cada superintendência troca
-`@vX.Y.Z` no `.github/workflows/falco.yml` via PR e baixa a CLI da mesma versão. Limite: 20 credenciais federadas
+`@vX.Y.Z` no `.github/workflows/falco.yml` via PR e baixa a CLI da mesma versão.
+
+A partir da v0.4.0 o workflow da superintendência também precisa de `issue_comment` (para o `falco apply`),
+`contents: write` e o mascote em `.github/falco.png`: `falco init --force` regrava os dois arquivos. Limite: 20 credenciais federadas
 por identidade — a de plataforma usa uma por superintendência e versão; remover as de versões que ninguém usa mais.

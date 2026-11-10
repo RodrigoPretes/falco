@@ -14,6 +14,7 @@ err() { echo "::error::$*"; exit 1; }
 case "$CMD" in
   validate) ;;
   plan|apply|approve) [[ "$ENV_NAME" == "hml" || "$ENV_NAME" == "prd" ]] || err "environment inválido: '$ENV_NAME'" ;;
+  gate|merge|report) ;;   # falco apply (gate, merge) e mensagens no PR: sem diff, sem Azure
   *) err "command inválido: '$CMD'" ;;
 esac
 
@@ -27,9 +28,15 @@ SUP_CFG="$FALCO_DIR/config/superintendencias/$SUP.json"
 [[ "$(jq -r .github_repository "$SUP_CFG")" == "$GITHUB_REPOSITORY" ]] \
   || err "config/superintendencias/$SUP.json não pertence a $GITHUB_REPOSITORY"
 
-# Base do diff: no PR o checkout é o merge commit (HEAD^1 = main); no push, exatamente o intervalo do push.
+# Base do diff: no PR o checkout é o merge commit (HEAD^1 = main); no push, exatamente o intervalo do push;
+# no "falco apply" (issue_comment) o checkout é o head do PR e o gate garantiu que ele está em dia com a main,
+# então a base é a ponta da main (= mesmo diff que o PR mostra).
 BASE_REF="HEAD^1"
-if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+if [[ "$CMD" =~ ^(gate|merge|report)$ ]]; then
+  BASE_REF=""
+elif [[ "$GITHUB_EVENT_NAME" == "issue_comment" ]]; then
+  BASE_REF="$(git -C "$SUP_DIR" merge-base origin/main HEAD)" || err "não achei a base do PR (merge-base com origin/main)"
+elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
   if [[ -z "${EVENT_BEFORE:-}" || "$EVENT_BEFORE" =~ ^0+$ ]]; then
     BASE_REF="$(git -C "$SUP_DIR" hash-object -t tree /dev/null)"   # primeiro push: compara com a árvore vazia
   else
@@ -48,7 +55,9 @@ fi
 tools="check-jsonschema"   # validate
 changed=""
 export FALCO_DIR SUP_DIR FALCO_SUPERINTENDENCIA="$SUP" FALCO_BASE_REF="$BASE_REF"
-if [[ "$CMD" == "validate" ]]; then
+if [[ "$CMD" =~ ^(gate|merge|report)$ ]]; then
+  tools=""
+elif [[ "$CMD" == "validate" ]]; then
   # Todos os ambientes, incluindo remoções (o require-pr só roda se houver JSON mexido).
   # Sem `|| true` no diff: se ele falhar, o job TEM que quebrar.
   changed_list="$(bash "$FALCO_DIR/scripts/falco-run.sh" changed all)"

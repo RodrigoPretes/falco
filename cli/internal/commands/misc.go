@@ -122,20 +122,25 @@ func (a *app) initCmd() *cobra.Command {
 
 			base := "templates/superintendencia"
 			return fs.WalkDir(falco.Templates, base, func(p string, d fs.DirEntry, err error) error {
-				if err != nil || d.IsDir() || !strings.HasSuffix(p, ".tmpl") {
+				if err != nil || d.IsDir() {
 					return err
 				}
 				raw, err := fs.ReadFile(falco.Templates, p)
 				if err != nil {
 					return err
 				}
-				tpl, err := template.New(p).Option("missingkey=error").Parse(string(raw))
-				if err != nil {
-					return err
-				}
-				var buf bytes.Buffer
-				if err := tpl.Execute(&buf, data); err != nil {
-					return err
+				// *.tmpl é renderizado (text/template); o resto (ex.: .github/falco.png, o mascote) é copiado como está.
+				content := raw
+				if strings.HasSuffix(p, ".tmpl") {
+					tpl, err := template.New(p).Option("missingkey=error").Parse(string(raw))
+					if err != nil {
+						return err
+					}
+					var buf bytes.Buffer
+					if err := tpl.Execute(&buf, data); err != nil {
+						return err
+					}
+					content = buf.Bytes()
 				}
 				rel := strings.TrimSuffix(strings.TrimPrefix(p, base+"/"), ".tmpl")
 				dest := filepath.Join(root, filepath.FromSlash(rel))
@@ -146,7 +151,7 @@ func (a *app) initCmd() *cobra.Command {
 				if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 					return err
 				}
-				if err := os.WriteFile(dest, buf.Bytes(), 0o644); err != nil {
+				if err := os.WriteFile(dest, content, 0o644); err != nil {
 					return err
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "✔ %s\n", rel)

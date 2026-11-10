@@ -1,0 +1,1 @@
+{"file":"pix/prd/keyvault/kv-credito-pix-prd.json","env":"prd","status":"error","error":"terraform apply falhou","detail":"Error: creating Key Vault: keyvault.VaultsClient#CreateOrUpdate: Failure sending request: StatusCode=409 -- Original Error: Code=\"VaultAlreadyExists\" Message=\"The vault name 'kv-credito-pix-prd' is already in use.\""}

@@ -27,14 +27,17 @@ Terraform · Azure · GitHub (repos privados) · GitHub Actions · SOPS (chave n
 2. A CLI gera o JSON em `<solution>/<ambiente>/<tipo>/<nome>.json` na raiz do repo (e o da solution, se ainda não existir no ambiente). Key Vault: gera também `<nome>.secrets.json` (texto puro, `.gitignore`, com `_leia-me`).
 3. Dev escreve as variáveis no `.secrets.json` (`"NOME": "valor"`) e roda `falco encrypt --<sup> <arquivo>`: injeta em `parameters.secrets`, criptografa com SOPS (chave da superintendência; acesso pelo grupo `grp-falco-<sup>-devs`) e apaga o `.secrets.json`. Alterar depois: `falco secrets --<sup>` recria o arquivo (decrypt).
 4. Dev cria branch e abre PR para a `main` do repositório da superintendência.
-5. PR: `falco-run.sh validate` (schema, convenção de caminho, segredos criptografados, remoção de JSON) → `plan` HML e PRD + Checkov no plan. Resumo do plan comentado no PR.
-6. Merge na `main`: exige que o commit venha de PR → re-plan + `apply` HML; PRD abre issue de aprovação (comentário `aprovado` de um aprovador de `config/superintendencias/<sup>.json`) e só então aplica.
+5. PR: `falco-run.sh validate` (schema, convenção de caminho, segredos criptografados, remoção de JSON) → `plan` HML e PRD + Checkov no plan → **uma mensagem fixa no PR com o mascote** (`scripts/gh/report.sh`): deu certo ou não, o que corrigir, próximo passo.
+6. **`falco apply`** (decidido em 2026-11-10; modelo apply → merge): o autor do PR comenta `falco apply` → `apply-gate.sh` (autor, em dia com a main, plan verde no commit, aprovação PRD) → apply HML → apply PRD → merge pelo `GITHUB_TOKEN` (não dispara o push) → mensagem com o resultado. Falhou: PR continua aberto, corrige nele.
+7. Merge manual na `main` (fallback): exige que o commit venha de PR → re-plan + `apply` HML; PRD abre issue de aprovação (comentário `aprovado` de um aprovador de `config/superintendencias/<sup>.json`) e só então aplica.
 
 ## Decisões técnicas
 - **Um state por JSON**: `<sup>/<solution>/<ambiente>/<tipo>/<nome>.tfstate`, storage separado por ambiente.
 - **Tipos de recurso** = diretórios em `stacks/` + `schemas/<tipo>.schema.json`. `solution` é processado primeiro (cria `rg-<sup>-<solution>-<ambiente>`); os outros em ordem alfabética.
 - **Stacks** (`stacks/<tipo>`) são root modules finos que chamam `modules/<tipo>`. Variáveis = chaves de `parameters` do JSON. `superintendencia` vem da pipeline (`TF_VAR_superintendencia`); o stack `solution` também recebe `TF_VAR_superintendencia_principal_id`. Providers com `resource_provider_registrations = "none"`.
-- **Diff**: PR → `HEAD^1..HEAD` (merge commit); push na main → `github.event.before..HEAD`. Checkout com `fetch-depth: 0`.
+- **Diff**: PR → `HEAD^1..HEAD` (merge commit); push na main → `github.event.before..HEAD`; `falco apply` → `merge-base(origin/main, head do PR)..head`. Checkout com `fetch-depth: 0`.
+- **`falco apply`**: evento `issue_comment` (roda o workflow da main da superintendência); OIDC sai com `sub` da main → usa a credencial `main-<versão>` (sem credencial nova). Um job com `concurrency: falco-<repo>-apply`, compartilhada com os applies de push. Aprovação de PRD **provisória**: *Approve* no commit atual de alguém em `approvers.prd`, ou o próprio aprovador comentando. Próxima etapa: aprovadores por tipo de recurso/área (ex.: keyvault → Segurança, storage → Infra) como review obrigatório do PR, em config do Falco.
+- **Mensagens no PR**: `falco-run.sh` grava resultados em JSON Lines (`FALCO_RESULTS`); `report.sh` + `report.jq` renderizam (teste: `scripts/gh/report_test.sh`). Mascote: `.github/falco.png` do repo da superintendência (o do Falco é privado para os devs), vindo de `templates/superintendencia/` via `falco init`.
 - **Remover JSON não destrói**: a validação reprova. Destroy será um fluxo explícito (a definir).
 - **Auth**: managed identity por superintendência/ambiente (`id-falco-<sup>-<env>`, em `rg-falco-core`), OIDC do GitHub. O `sub` do token do repo inclui `job_workflow_ref` e a credencial federada exige o workflow do Falco na tag → só o pipeline oficial obtém credencial (equivalente ao *Required template*).
 - **Isolamento entre superintendências (resolvido em 2026-11-09)**: identidade da superintendência só tem *Reader* na subscription. O apply do stack `solution` roda com `id-falco-platform-<env>` (custom role *Falco Solution Creator* = criar RG; RBAC Admin com ABAC: só Contributor/RBAC Admin para os principals das superintendências; blobs `*/*/<env>/solution/*.tfstate`), que dá à identidade da superintendência Contributor + RBAC Admin (condicionado às roles de segredo do KV) **só no RG**. O `falco-run.sh` troca `ARM_CLIENT_ID` (mesmo token OIDC). Detalhes em `docs/arquitetura.md`.
@@ -62,7 +65,7 @@ modules/<tipo>/         lógica reutilizável
 schemas/<tipo>.schema.json
 scripts/falco-run.sh    validate | plan <env> | apply <env> | changed <env>
 scripts/install-tools.sh   idempotente; ferramentas Python em venv (PEP 668)
-scripts/gh/             require-pr, comentário do plan no PR, gate de aprovação (issue)
+scripts/gh/             require-pr, apply-gate/merge (falco apply), report (mensagens no PR), gate de aprovação (issue)
 scripts/bootstrap/      infra base, onboard.sh e offboard.sh de superintendência (az CLI + gh)
 scripts/release.sh      lança versão (tag) do Falco
 .github/workflows/falco.yml        workflow reutilizável chamado pelas superintendências
@@ -84,6 +87,8 @@ docs/                   arquitetura (Mermaid) e setup (GitHub + Azure)
 - Identidade de plataforma pode atribuir Contributor às identidades das superintendências em qualquer escopo (ABAC não restringe escopo); mitigado por só o código do Falco na tag obter token. Avaliar management group/subscription por superintendência se crescer.
 - Gate de aprovação por issue mantém o job esperando (consome minutos do Actions). Reavaliar se migrar para plano com Environments.
 - Definir o fluxo de destroy.
+- Aprovadores por tipo de recurso/área no `falco apply` (substitui a regra provisória de PRD). Decidir se o merge manual continua aplicando ou passa a ser recusado.
+- Validar no 1º uso real do `falco apply`: OIDC aceito com a credencial `main-<versão>` e mascote visível para quem só tem acesso ao repo da superintendência.
 - Drift detection: pipeline agendada com `plan -detailed-exitcode` por state.
 - Calibrar Checkov e sair do soft-fail; regra para exigir Segurança quando o plan tiver `azurerm_role_assignment`.
 - O login do `az` (azure/login, usado pelo sops) expira em ~1h; o Terraform renova o token OIDC sozinho. Só importa se um job passar de 1h.

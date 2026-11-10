@@ -1,9 +1,15 @@
 # Workflow reutilizável do Falco. Os repositórios das superintendências NÃO escrevem pipeline:
 # eles só chamam este arquivo numa tag fixa (ver templates/superintendencia/.github/workflows/falco.yml).
 #
-#   PR para a main:   validar -> plan HML + plan PRD (resumo comentado no PR)
-#   Merge na main:    validar (+ exige PR) -> apply HML
-#                                          -> aprovação PRD (issue) -> apply PRD
+#   PR para a main:          validar -> plan HML + plan PRD -> mensagem única no PR (mascote, o que corrigir, próximo passo)
+#   Comentário "falco apply": checagens -> apply HML -> apply PRD -> merge do PR -> mensagem com o resultado
+#                             (modelo apply → merge: se falhar, o PR continua aberto e a correção é feita nele)
+#   Merge manual na main:    validar (+ exige PR) -> apply HML
+#                                                 -> aprovação PRD (issue) -> apply PRD
+#
+# O merge do "falco apply" é feito com o GITHUB_TOKEN, e o GitHub não dispara workflows por eventos desse token:
+# o fluxo de push não roda de novo. O issue_comment sempre usa o workflow da main da superintendência e o token OIDC
+# sai com o mesmo sub da main (ref:refs/heads/main + job_workflow_ref): usa a credencial federada main-<versão>.
 #
 # Segurança: as identidades Azure das superintendências (e a de plataforma) só aceitam token OIDC emitido para ESTE workflow nesta tag
 # (claim job_workflow_ref na credencial federada) — equivalente ao "Required template" do Azure DevOps.
@@ -19,6 +25,7 @@ on:
 jobs:
   validate:
     name: validar
+    if: github.event_name != 'issue_comment'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -55,13 +62,88 @@ jobs:
           command: plan
           environment: ${{ matrix.env }}
 
+  report:
+    name: mensagem no PR
+    if: always() && github.event_name == 'pull_request'
+    needs: [validate, plan]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: falco-*
+          path: ${{ runner.temp }}/falco-out
+          merge-multiple: true
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
+        with:
+          command: report
+          report-context: ${{ toJSON(needs) }}
+
+  # "falco apply" comentado no PR. Um job só: a trava (concurrency) cobre checagens + apply + merge, então dois PRs
+  # não aplicam ao mesmo tempo, e o segundo é checado de novo (em dia com a main) depois que o primeiro mergeou.
+  # O startsWith só evita subir runner para qualquer comentário; o apply-gate.sh exige o texto exato.
+  falco-apply:
+    name: falco apply
+    if: >-
+      github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, 'falco apply')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: falco-${{ github.repository }}-apply
+      cancel-in-progress: false
+    permissions:
+      contents: write        # merge do PR e apagar o branch
+      pull-requests: write   # mensagens e reações no PR
+      id-token: write        # OIDC para o Azure
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - id: gate
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
+        with:
+          command: gate
+      # Daqui em diante, exatamente o commit checado (o merge também é preso a ele).
+      - if: steps.gate.outputs.proceed == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: repo
+          ref: ${{ steps.gate.outputs.head-sha }}
+          fetch-depth: 0
+      - id: hml
+        if: steps.gate.outputs.proceed == 'true' && contains(steps.gate.outputs.envs, 'hml')
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
+        with:
+          command: apply
+          environment: hml
+      - id: prd
+        if: steps.gate.outputs.proceed == 'true' && contains(steps.gate.outputs.envs, 'prd')
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
+        with:
+          command: apply
+          environment: prd
+      - id: merge
+        if: steps.gate.outputs.proceed == 'true'
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
+        with:
+          command: merge
+      - if: always() && steps.gate.outputs.report != 'false'
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.3.1
+        with:
+          command: report
+          report-context: >-
+            {"gate": "${{ steps.gate.outcome }}", "hml": "${{ steps.hml.outcome }}",
+             "prd": "${{ steps.prd.outcome }}", "merge": "${{ steps.merge.outcome }}"}
+
   apply-hml:
     name: apply hml
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
     concurrency:
-      group: falco-${{ github.repository }}-apply-hml
+      group: falco-${{ github.repository }}-apply   # mesma trava do falco apply
       cancel-in-progress: false
     permissions:
       contents: read
@@ -101,7 +183,7 @@ jobs:
     needs: approve-prd
     runs-on: ubuntu-latest
     concurrency:
-      group: falco-${{ github.repository }}-apply-prd
+      group: falco-${{ github.repository }}-apply   # mesma trava do falco apply
       cancel-in-progress: false
     permissions:
       contents: read

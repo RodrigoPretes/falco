@@ -1,0 +1,2 @@
+{"file":"pix/hml/keyvault/kv-credito-pix-hml.json","env":"hml","status":"error","error":"não respeita o schema keyvault.schema.json: corrija os campos abaixo (ou gere de novo com a CLI falco)","detail":"Schema validation errors were encountered.\n  pix/hml/keyvault/kv-credito-pix-hml.json::$.parameters.sku_name: 'gold' is not one of ['standard', 'premium']"}
+{"file":"pix/prd/solution/pix.json","env":"prd","status":"error","error":"foi removido. Remover o JSON NÃO destrói o recurso: restaure o arquivo (o destroy é um fluxo à parte do Falco)."}
