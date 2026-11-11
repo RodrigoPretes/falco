@@ -19,6 +19,7 @@ permissions:
   id-token: write        # OIDC para o Azure (plan/apply)
   pull-requests: write   # mensagens do Falco no PR
   issues: write          # issue de aprovação de PRD
+  actions: read          # falco apply confere se o plan do PR passou
 
 jobs:
   falco:

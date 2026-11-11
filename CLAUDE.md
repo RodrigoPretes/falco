@@ -81,7 +81,7 @@ docs/                   arquitetura (Mermaid) e setup (GitHub + Azure)
 ```
 
 ## Pendências / próximos passos
-- Cada versão nova do Falco exige credenciais federadas novas por superintendência (`FALCO_REF=... onboard.sh <sup> identity`), e onboarding de superintendência nova exige release (config fica na tag; a CLI também). Avaliar tag móvel de major (`v0`) se ficar trabalhoso. A identidade de plataforma tem 1 credencial por superintendência e versão (limite 20).
+- Cada versão nova do Falco exige credenciais federadas novas por superintendência (`FALCO_REF=... onboard.sh <sup> identity`), e onboarding de superintendência nova exige release (config fica na tag; a CLI também). **Política (2026-11-11): só a última versão tem credencial** — depois de migrar o repo, `onboard.sh <sup> prune` apaga as antigas (limite de 20 por identidade; a de plataforma usa 1 por superintendência). Avaliar tag móvel de major (`v0`) para acabar com credencial por versão.
 - Tag mutável: `v0.1.0` pode ser movida por quem escreve no `falco` (sem rulesets de tag no Free privado). Avaliar fixar `uses` por SHA e a credencial federada no SHA.
 - Mesma identidade da superintendência para plan (PR) e apply: separar identidade de plan (somente leitura).
 - Identidade de plataforma pode atribuir Contributor às identidades das superintendências em qualquer escopo (ABAC não restringe escopo); mitigado por só o código do Falco na tag obter token. Avaliar management group/subscription por superintendência se crescer.

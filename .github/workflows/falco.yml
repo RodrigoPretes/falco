@@ -97,6 +97,7 @@ jobs:
       contents: write        # merge do PR e apagar o branch
       pull-requests: write   # mensagens e reações no PR
       id-token: write        # OIDC para o Azure
+      actions: read          # conferir o plan do PR (lista de execuções do workflow)
     steps:
       - uses: actions/checkout@v4
         with:

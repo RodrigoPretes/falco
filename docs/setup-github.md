@@ -62,7 +62,11 @@ scripts/bootstrap/offboard.sh <sup>   # pede para digitar o nome; apaga RGs, ide
 ```bash
 scripts/release.sh vX.Y.Z                                               # fixa a action na tag, cria e publica a tag
 FALCO_REF=refs/tags/vX.Y.Z scripts/bootstrap/onboard.sh <sup> identity  # credenciais da nova tag (cada superintendência)
+# PR no repo <sup>: falco init <sup> --falco-version vX.Y.Z --force  → merge pelo botão
+FALCO_REF=refs/tags/vX.Y.Z scripts/bootstrap/onboard.sh <sup> prune     # apaga as credenciais das versões antigas
 ```
+Política: só a última versão tem credencial. O `prune` recusa se a `main` da superintendência ainda não usa a
+versão nova (apagar antes derrubaria a pipeline dela).
 A tag também publica a CLI na Release (`.github/workflows/cli-release.yml`). Depois cada superintendência troca
 `@vX.Y.Z` no `.github/workflows/falco.yml` via PR e baixa a CLI da mesma versão.
 
