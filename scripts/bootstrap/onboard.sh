@@ -15,7 +15,7 @@
 #
 # Variáveis:
 #   FALCO_GH_OWNER       (padrão RodrigoPretes)     dono dos repositórios no GitHub
-#   FALCO_REF            (padrão refs/tags/v0.3.1)  versão do Falco aceita pelas credenciais federadas
+#   FALCO_REF            (padrão refs/tags/v0.4.1)  versão do Falco aceita pelas credenciais federadas
 #   FALCO_PRD_APPROVERS  (padrão: usuário do gh)    logins (separados por vírgula) que aprovam PRD
 #   FALCO_DISPLAY_NAME   (padrão: tabela abaixo)    nome de exibição (ex.: "Crédito")
 #   FALCO_DEVS           (opcional)                 UPNs a adicionar no grupo de devs
@@ -31,7 +31,7 @@ STEP="${2:?uso: onboard.sh <superintendencia> <key|devs|github|identity|all>}"
 
 FALCO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OWNER="${FALCO_GH_OWNER:-RodrigoPretes}"
-FALCO_REF="${FALCO_REF:-refs/tags/v0.3.1}"
+FALCO_REF="${FALCO_REF:-refs/tags/v0.4.1}"
 read -r -a ENVS <<< "${FALCO_ENVS:-hml prd}"
 SUP_REPO="$OWNER/$SUP"
 WORKFLOW="$OWNER/falco/.github/workflows/falco.yml"

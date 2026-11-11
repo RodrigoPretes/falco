@@ -182,7 +182,7 @@ func (a *app) write(cmd *cobra.Command, rc repoCtx, req resource.Request) error 
 		"falco validate",
 		fmt.Sprintf("git checkout -b %s && git add . && git commit -m \"feat: %s\" && git push -u origin HEAD",
 			branch, strings.TrimPrefix(branch, "feat/")),
-		"Abra o PR para a main: o Falco valida e comenta o plan de HML e PRD",
+		"Abra o PR para a main: o Falco valida, roda o plan e deixa uma mensagem no PR. Com o plan verde, comente `falco apply`",
 	)
 	fmt.Fprintln(out, "\nPróximos passos:")
 	for i, s := range steps {

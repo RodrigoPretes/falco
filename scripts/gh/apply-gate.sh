@@ -28,9 +28,21 @@ output() { echo "$1=$2" >> "${GITHUB_OUTPUT:-/dev/null}"; }
 
 refuse() { # $1 = motivo (markdown), $2 = o que fazer
   { echo "**Motivo:** $1"; echo; echo "**O que fazer:** $2"; } > "$reason_file"
-  echo "::error::falco apply recusado: $1"
+  echo "::error::falco apply recusado: $1" >&2   # stderr: o refuse também roda dentro de $(api ... | jq)
   output proceed false
   exit 1
+}
+
+# api <args do gh api>: se a chamada falhar, recusa com o erro do GitHub (em vez de quebrar com "erro inesperado").
+# Dentro de $(...) o refuse sai do subshell; o set -e faz o script principal sair também.
+api() {
+  local out err
+  err=$(mktemp)
+  if ! out=$(gh api "$@" 2>"$err"); then
+    refuse "não consegui consultar o GitHub (\`gh api $*\`): $(tr '\n' ' ' < "$err" | head -c 300)" \
+      "comente \`falco apply\` de novo; se persistir, avise a Plataforma (pode ser permissão do token do workflow)."
+  fi
+  printf '%s\n' "$out"
 }
 
 # ---------------------------------------------------------------- 1. comando
@@ -59,7 +71,7 @@ gh api -X POST "repos/$repo/issues/comments/$comment_id/reactions" -f content=ey
 # ---------------------------------------------------------------- 2/3. PR e quem comentou
 pr_json=""
 for attempt in 1 2 3 4 5; do   # "mergeable" é calculado em segundo plano pelo GitHub (null até ficar pronto)
-  pr_json=$(gh api "repos/$repo/pulls/$pr")
+  pr_json=$(api "repos/$repo/pulls/$pr")
   [[ "$(jq -r '.mergeable' <<< "$pr_json")" != "null" ]] && break
   sleep $((attempt * 2))
 done
@@ -73,7 +85,7 @@ if [[ "$commenter" != "$author" ]]; then
   refuse "só o autor do PR (@$author) pode rodar \`falco apply\`; quem comentou foi @$commenter." \
     "peça para @$author comentar \`falco apply\`."
 fi
-permission=$(gh api "repos/$repo/collaborators/$commenter/permission" --jq '.permission' 2>/dev/null || echo none)
+permission=$(api "repos/$repo/collaborators/$commenter/permission" --jq '.permission')
 [[ "$permission" =~ ^(admin|maintain|write)$ ]] \
   || refuse "@$commenter não tem permissão de escrita no repositório ($permission)." "peça acesso de escrita à Plataforma."
 
@@ -91,14 +103,14 @@ case "$(jq -r '.mergeable' <<< "$pr_json")" in
 esac
 
 # ---------------------------------------------------------------- 4. em dia com a main
-behind=$(gh api "repos/$repo/compare/main...$head_sha" --jq '.behind_by')
+behind=$(api "repos/$repo/compare/main...$head_sha" --jq '.behind_by')
 if [[ "$behind" != "0" ]]; then
   refuse "a \`main\` andou depois do seu branch ($behind commit(s) atrás): o plan revisado não é mais o que seria aplicado." \
     "clique em *Update branch* no PR (ou faça merge/rebase da \`main\`), espere o novo plan e comente \`falco apply\` de novo."
 fi
 
 # ---------------------------------------------------------------- arquivos e ambientes do PR
-files=$(gh api --paginate "repos/$repo/pulls/$pr/files" --jq '.[].filename')
+files=$(api --paginate "repos/$repo/pulls/$pr/files" --jq '.[].filename')
 envs=$(grep -oE '^[^/.][^/]*/(hml|prd)/' <<< "$files" | cut -d/ -f2 | sort -u | paste -sd' ' || true)
 if grep -qE '^\.github/' <<< "$files"; then
   refuse "o PR altera arquivos em \`.github/\` (workflow ou mascote): isso não passa pelo \`falco apply\`." \
@@ -110,7 +122,8 @@ if [[ -z "$envs" ]]; then
 fi
 
 # ---------------------------------------------------------------- 5. plan verde no commit atual
-run=$(gh api "repos/$repo/actions/runs?event=pull_request&head_sha=$head_sha&per_page=50" \
+# Exige "actions: read" no job (workflow do Falco) e no teto de permissões do workflow da superintendência.
+run=$(api "repos/$repo/actions/runs?event=pull_request&head_sha=$head_sha&per_page=50" \
   | jq -r --arg repo "$repo" '[.workflow_runs[] | select(.path == ".github/workflows/falco.yml" and .head_repository.full_name == $repo)]
       | sort_by(.created_at) | last
       | if . == null then "none" else "\(.status) \(.conclusion) \(.html_url)" end')
@@ -141,7 +154,7 @@ if (( ${#approvers[@]} > 0 )); then
   else
     approvers_json=$(printf '%s\n' "${approvers[@]}" | jq -R . | jq -sc .)
     # Último review de cada pessoa; só vale "Approve" feito no commit atual (push depois da aprovação invalida).
-    approved_by=$(gh api --paginate "repos/$repo/pulls/$pr/reviews" | jq -rs --arg sha "$head_sha" --argjson ap "$approvers_json" '
+    approved_by=$(api --paginate "repos/$repo/pulls/$pr/reviews" | jq -rs --arg sha "$head_sha" --argjson ap "$approvers_json" '
       add // [] | map(select(.state != "COMMENTED")) | group_by(.user.login) | map(max_by(.submitted_at))
       | map(select(.state == "APPROVED" and .commit_id == $sha and (.user.login as $u | $ap | index($u))))
       | .[0].user.login // empty')

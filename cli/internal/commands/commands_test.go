@@ -252,7 +252,7 @@ func TestInitCopiaMascoteEWorkflow(t *testing.T) {
 		t.Error(".github/falco.png não é um PNG (foi tratado como template?)")
 	}
 	wf := read(t, dir, ".github/workflows/falco.yml")
-	for _, want := range []string{"issue_comment:", "contents: write", "falco.yml@v9.9.9"} {
+	for _, want := range []string{"issue_comment:", "contents: write", "actions: read", "falco.yml@v9.9.9"} {
 		if !strings.Contains(wf, want) {
 			t.Errorf("workflow sem %q:\n%s", want, wf)
 		}
