@@ -12,6 +12,9 @@
 #             FALCO_REF (na identidade da superintendência e na de plataforma); atualiza o RBAC da plataforma.
 #             Roda DEPOIS do github: o subject usa o prefixo imutável do repo (repo:<owner>@<id>/<repo>@<id>).
 #   all       key, devs, github, identity (nessa ordem)
+#   prune     apaga as credenciais federadas de OUTRAS versões do Falco (na identidade da superintendência e na de
+#             plataforma), deixando só a de FALCO_REF. Recusa se a main do repo <sup> ainda não usa essa versão
+#             (apagar antes derrubaria a pipeline dela). Limite: 20 credenciais por identidade.
 #
 # Variáveis:
 #   FALCO_GH_OWNER       (padrão RodrigoPretes)     dono dos repositórios no GitHub
@@ -21,12 +24,14 @@
 #   FALCO_DEVS           (opcional)                 UPNs a adicionar no grupo de devs
 #   FALCO_ENVS           (padrão "hml prd")
 #
-# Ao lançar uma versão nova do Falco: FALCO_REF=refs/tags/vX.Y.Z onboard.sh <sup> identity
-# (adiciona as credenciais da nova tag; remova as antigas quando ninguém usar mais — limite de 20 por identidade).
+# Ao lançar uma versão nova do Falco:
+#   1. FALCO_REF=refs/tags/vX.Y.Z onboard.sh <sup> identity   (credenciais da nova tag)
+#   2. PR no repo <sup> trocando o workflow para @vX.Y.Z (falco init --force) e merge
+#   3. FALCO_REF=refs/tags/vX.Y.Z onboard.sh <sup> prune      (apaga as das versões antigas)
 set -euo pipefail
 
-SUP="${1:?uso: onboard.sh <superintendencia> <key|devs|github|identity|all>}"
-STEP="${2:?uso: onboard.sh <superintendencia> <key|devs|github|identity|all>}"
+SUP="${1:?uso: onboard.sh <superintendencia> <key|devs|github|identity|all|prune>}"
+STEP="${2:?uso: onboard.sh <superintendencia> <key|devs|github|identity|all|prune>}"
 [[ "$SUP" =~ ^[a-z][a-z0-9]{1,19}$ ]] || { echo "superintendência inválida: $SUP (a-z e 0-9, sem acento nem hífen, até 20)"; exit 2; }
 
 FALCO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -198,7 +203,39 @@ JSON
   cfg_merge '.'
 }
 
+# ------------------------------------------------------------------ prune
+do_prune() {
+  local version ref_slug used
+  version="${FALCO_REF#refs/tags/}"
+  ref_slug="$(sed 's#^refs/tags/##; s#^refs/heads/##; s#[^A-Za-z0-9]#-#g' <<< "$FALCO_REF")"
+  # Segurança: só apaga as antigas se a main da superintendência já usa a versão nova.
+  used="$(gh api "repos/$SUP_REPO/contents/.github/workflows/falco.yml" --jq .content | base64 -d \
+          | grep -oE 'falco\.yml@[^[:space:]]+' | head -n1 || true)"
+  if [[ "$used" != "falco.yml@$version" ]]; then
+    echo "ERRO: a main de $SUP_REPO usa '${used:-?}', não falco.yml@$version. Migre o workflow antes do prune." >&2
+    exit 1
+  fi
+
+  platform_unlock
+  trap platform_lock EXIT   # identidades ficam no RG travado
+  prune_fed() { # <identidade> <regex: credenciais desta superintendência> <regex: as que ficam>
+    local name
+    while read -r name; do
+      [[ -n "$name" && "$name" =~ $2 && ! "$name" =~ $3 ]] || continue
+      az identity federated-credential delete -n "$name" --identity-name "$1" -g "$CORE_RG" --yes -o none
+      echo "  - federada $name ($1)"
+    done < <(az identity federated-credential list --identity-name "$1" -g "$CORE_RG" --query "[].name" -o tsv)
+  }
+  local env
+  for env in "${ENVS[@]}"; do
+    echo "== $env: mantendo só $version"
+    prune_fed "id-falco-$SUP-$env" '^(pr|main)-' "^(pr|main)-$ref_slug\$"
+    prune_fed "$PLATFORM_ID_PREFIX-$env" "^$SUP-main-" "^$SUP-main-$ref_slug\$"
+  done
+}
+
 case "$STEP" in
+  prune)    do_prune ;;
   key)      do_key ;;
   devs)     do_devs ;;
   github)   do_github ;;
