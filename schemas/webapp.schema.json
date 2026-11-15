@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "falco/webapp.schema.json",
+  "x-falco-order": 20,
+  "title": "Falco — Web App (Linux)",
+  "type": "object",
+  "required": [
+    "falco",
+    "parameters"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "falco": {
+      "type": "object",
+      "required": [
+        "resource",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resource": {
+          "const": "webapp"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "solution",
+        "environment",
+        "name",
+        "app_service_plan",
+        "subnet",
+        "hostname_prefix",
+        "domain",
+        "runtime"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "solution": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$"
+        },
+        "environment": {
+          "enum": [
+            "hml",
+            "prd"
+          ]
+        },
+        "name": {
+          "description": "Nome do web app: 2-60 caracteres, letras, números e hífen, único no Azure (<nome>.azurewebsites.net).",
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]{0,58}[a-zA-Z0-9]$",
+          "x-falco-prompt": "Nome do web app",
+          "x-falco-suggest": "app-{superintendencia}-{solution}-{environment}"
+        },
+        "location": {
+          "description": "Região do web app (a mesma do App Service Plan e da subnet).",
+          "x-falco-kind": "region",
+          "enum": [
+            "brazilsouth",
+            "eastus2",
+            "eastus",
+            "centralus",
+            "southcentralus",
+            "westus2",
+            "westus3"
+          ]
+        },
+        "app_service_plan": {
+          "description": "App Service Plan desta solution/ambiente (mesma região).",
+          "x-falco-prompt": "App Service Plan",
+          "x-falco-kind": "ref",
+          "x-falco-ref": "appserviceplan",
+          "x-falco-ref-same-location": true,
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+$"
+        },
+        "subnet": {
+          "description": "Subnet de integração (VNet existente do catálogo config/networks.json, delegada a Microsoft.Web/serverFarms). Todo o tráfego de saída do app passa pela VNet.",
+          "x-falco-prompt": "VNet/subnet de integração",
+          "x-falco-kind": "subnet",
+          "x-falco-subnet-purpose": "appservice",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+        },
+        "hostname_prefix": {
+          "description": "Primeiro rótulo do domínio do app (antes do 1º ponto), ex.: pix-api → pix-api.<domínio>. O certificado é o wildcard do domínio; DNS e binding numa etapa futura.",
+          "x-falco-prompt": "Nome DNS (prefixo)",
+          "x-falco-suggest": "{solution}",
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+        },
+        "domain": {
+          "description": "Domínio wildcard do ambiente (config/domains.json).",
+          "x-falco-prompt": "Domínio",
+          "x-falco-kind": "domain",
+          "type": "string",
+          "pattern": "^[a-z0-9.-]+$"
+        },
+        "runtime": {
+          "description": "Stack da aplicação. docker = imagem de container (docker_image).",
+          "x-falco-prompt": "Runtime",
+          "enum": [
+            "dotnet",
+            "node",
+            "python",
+            "java",
+            "docker"
+          ]
+        },
+        "runtime_version": {
+          "description": "Versão do runtime. Exemplos: dotnet 8.0 · node 22-lts · python 3.12 · java 21 (Java SE).",
+          "x-falco-prompt": "Versão do runtime",
+          "x-falco-ask": true,
+          "x-falco-when": {
+            "runtime": [
+              "dotnet",
+              "node",
+              "python",
+              "java"
+            ]
+          },
+          "type": "string",
+          "pattern": "^[0-9A-Za-z.-]{1,20}$"
+        },
+        "docker_image": {
+          "description": "Imagem com registry e tag, ex.: acrcreditopixhml.azurecr.io/pix-api:1.0.0. ACR: dê AcrPull à managed identity (roleassignment).",
+          "x-falco-prompt": "Imagem do container",
+          "x-falco-ask": true,
+          "x-falco-when": {
+            "runtime": "docker"
+          },
+          "type": "string",
+          "pattern": "^[a-z0-9.-]+(:[0-9]+)?/[a-z0-9._/-]+:[A-Za-z0-9._-]+$"
+        },
+        "managed_identity": {
+          "description": "Managed identity desta solution (acesso a Key Vault, ACR, Service Bus... via roleassignment). Precisa já existir na main (o plan lê o client ID).",
+          "x-falco-prompt": "Managed identity",
+          "x-falco-kind": "ref",
+          "x-falco-ref": "managedidentity",
+          "x-falco-ref-lookup": true,
+          "x-falco-ask": true,
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+$"
+        },
+        "app_settings": {
+          "description": "Variáveis de ambiente NÃO secretas. Segredo: use referência ao Key Vault, ex.: @Microsoft.KeyVault(VaultName=kv-x;SecretName=DB-PASSWORD), com a managed identity lendo o cofre.",
+          "x-falco-prompt": "App settings",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "health_check_path": {
+          "description": "Caminho do health check (ex.: /health). Vazio = desligado.",
+          "x-falco-prompt": "Health check",
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9/_.-]*$"
+        },
+        "always_on": {
+          "description": "Mantém o app carregado (recomendado; não existe no Free/Shared).",
+          "x-falco-prompt": "Always on?",
+          "type": "boolean",
+          "default": true
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-falco-prompt": "Tags extras",
+          "description": "Tags extras (solution, environment, superintendencia e managed_by são automáticas)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "runtime": {
+                "const": "docker"
+              }
+            },
+            "required": [
+              "runtime"
+            ]
+          },
+          "then": {
+            "required": [
+              "docker_image"
+            ],
+            "not": {
+              "required": [
+                "runtime_version"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "runtime_version"
+            ],
+            "not": {
+              "required": [
+                "docker_image"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "sops": {
+      "type": "object"
+    }
+  },
+  "description": "Web app Linux num App Service Plan da solution, integrado a uma VNet existente do catálogo (todo o tráfego de saída pela VNet), HTTPS only, TLS 1.2, sem FTP/publicação por senha. Guarda o nome DNS (prefixo + domínio wildcard) como fqdn; DNS e certificado ficam para uma etapa futura."
+}

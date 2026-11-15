@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "falco/appserviceplan.schema.json",
+  "x-falco-order": 10,
+  "title": "Falco — App Service Plan",
+  "type": "object",
+  "required": [
+    "falco",
+    "parameters"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "falco": {
+      "type": "object",
+      "required": [
+        "resource",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resource": {
+          "const": "appserviceplan"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "solution",
+        "environment",
+        "name",
+        "sku_name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "solution": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$"
+        },
+        "environment": {
+          "enum": [
+            "hml",
+            "prd"
+          ]
+        },
+        "name": {
+          "description": "Nome do plano: 2-60 caracteres, letras, números e hífen.",
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]{0,58}[a-zA-Z0-9]$",
+          "x-falco-prompt": "Nome do App Service Plan",
+          "x-falco-suggest": "asp-{solution}-{environment}"
+        },
+        "location": {
+          "description": "Região do plano (os apps dele ficam na mesma região, e a subnet de integração também).",
+          "x-falco-kind": "region",
+          "enum": [
+            "brazilsouth",
+            "eastus2",
+            "eastus",
+            "centralus",
+            "southcentralus",
+            "westus2",
+            "westus3"
+          ]
+        },
+        "sku_name": {
+          "description": "Tamanho: B* (básico), S* (standard), P*v3 (premium v3), EP* (Functions Premium).",
+          "x-falco-prompt": "SKU",
+          "enum": [
+            "B1",
+            "B2",
+            "B3",
+            "S1",
+            "S2",
+            "S3",
+            "P0v3",
+            "P1v3",
+            "P2v3",
+            "P3v3",
+            "EP1",
+            "EP2",
+            "EP3"
+          ],
+          "default": "B1"
+        },
+        "worker_count": {
+          "description": "Instâncias (1-30).",
+          "x-falco-prompt": "Instâncias",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 1
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-falco-prompt": "Tags extras",
+          "description": "Tags extras (solution, environment, superintendencia e managed_by são automáticas)."
+        }
+      }
+    },
+    "sops": {
+      "type": "object"
+    }
+  },
+  "description": "Plano do App Service (Linux) onde rodam os webapps e functionapps da solution. VNet integration exige Basic (B1) ou superior; EP1-EP3 = Functions Premium (elástico)."
+}

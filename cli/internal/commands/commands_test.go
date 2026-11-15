@@ -355,3 +355,62 @@ func TestFluxoFase2(t *testing.T) {
 		t.Errorf("role de Service Bus no ACR deveria falhar: %s", out)
 	}
 }
+
+func TestFluxoFase3(t *testing.T) {
+	dir := repoTemp(t, "credito")
+	if out, err := run(t, "new", "appserviceplan", "--solution", "pix", "--env", "hml"); err != nil {
+		t.Fatal(err, out)
+	}
+	// Web app: subnet do catálogo (rede de teste), domínio padrão do ambiente, plano na mesma região.
+	out, err := run(t, "new", "webapp", "--solution", "pix", "--env", "hml",
+		"--set", "app_service_plan=asp-pix-hml", "--set", "subnet=falco-teste-appservice",
+		"--set", "hostname_prefix=pix-api", "--set", "runtime=node", "--set", "runtime_version=22-lts")
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	app := read(t, dir, "pix/hml/webapp/app-credito-pix-hml.json")
+	for _, want := range []string{`"domain": "hml.empresa.com.br"`, `"subnet": "falco-teste-appservice"`, `"always_on": true`} {
+		if !strings.Contains(app, want) {
+			t.Errorf("falta %s:\n%s", want, app)
+		}
+	}
+	if strings.Contains(app, "docker_image") {
+		t.Errorf("docker_image só vale com runtime docker:\n%s", app)
+	}
+	if out, err := run(t, "validate"); err != nil {
+		t.Errorf("validate: %v %s", err, out)
+	}
+	cases := map[string][]string{
+		"plano em outra região": {"--name", "app-x", "--region", "brazilsouth", "--set", "app_service_plan=asp-pix-hml",
+			"--set", "subnet=falco-teste-appservice", "--set", "hostname_prefix=x", "--set", "runtime=node", "--set", "runtime_version=22-lts"},
+		"subnet de outro propósito": {"--name", "app-y", "--set", "app_service_plan=asp-pix-hml",
+			"--set", "subnet=falco-teste-vm", "--set", "hostname_prefix=y", "--set", "runtime=node", "--set", "runtime_version=22-lts"},
+		"domínio de prd em hml": {"--name", "app-z", "--set", "app_service_plan=asp-pix-hml", "--set", "domain=empresa.com.br",
+			"--set", "subnet=falco-teste-appservice", "--set", "hostname_prefix=z", "--set", "runtime=node", "--set", "runtime_version=22-lts"},
+		"plano inexistente": {"--name", "app-w", "--set", "app_service_plan=asp-x",
+			"--set", "subnet=falco-teste-appservice", "--set", "hostname_prefix=w", "--set", "runtime=node", "--set", "runtime_version=22-lts"},
+	}
+	for name, extra := range cases {
+		args := append([]string{"new", "webapp", "--solution", "pix", "--env", "hml"}, extra...)
+		if out, err := run(t, args...); err == nil {
+			t.Errorf("%s: deveria falhar: %s", name, out)
+		}
+	}
+	// Docker: runtime_version some (x-falco-when) e docker_image vale.
+	if out, err := run(t, "new", "webapp", "--solution", "pix", "--env", "hml", "--name", "app-docker",
+		"--set", "app_service_plan=asp-pix-hml", "--set", "subnet=falco-teste-appservice", "--set", "hostname_prefix=pix-docker",
+		"--set", "runtime=docker", "--set", "docker_image=acrcreditopixhml.azurecr.io/pix/api:1.0.0"); err != nil {
+		t.Fatal(err, out)
+	}
+	if out, err := run(t, "new", "functionapp", "--solution", "pix", "--env", "hml",
+		"--set", "app_service_plan=asp-pix-hml", "--set", "subnet=falco-teste-appservice",
+		"--set", "runtime=python", "--set", "runtime_version=3.12"); err != nil {
+		t.Fatal(err, out)
+	}
+	if !strings.Contains(read(t, dir, "pix/hml/functionapp/func-credito-pix-hml.json"), `"storage_account_name": "stfnpixhml"`) {
+		t.Error("storage do host deve ter sugestão alfanumérica")
+	}
+	if out, err := run(t, "validate"); err != nil {
+		t.Errorf("validate: %v %s", err, out)
+	}
+}

@@ -70,7 +70,10 @@
             "nsg",
             "storage",
             "servicebus",
-            "containerregistry"
+            "containerregistry",
+            "appserviceplan",
+            "webapp",
+            "functionapp"
           ],
           "default": "resourcegroup"
         },
@@ -87,7 +90,10 @@
               "nsg",
               "storage",
               "servicebus",
-              "containerregistry"
+              "containerregistry",
+              "appserviceplan",
+              "webapp",
+              "functionapp"
             ]
           },
           "type": "string",

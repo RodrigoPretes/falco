@@ -68,6 +68,20 @@ func (a *app) newCmd() *cobra.Command {
 				}
 			}
 			values := resource.Defaults(t)
+			// Domínio: o padrão depende do ambiente (1º de config/domains.json).
+			for _, f := range t.Fields {
+				if f.Kind == catalog.KindDomain && len(a.domains[env]) > 0 {
+					values[f.Name] = a.domains[env][0]
+				}
+			}
+			// Sugestões (x-falco-suggest) dos demais campos, como o nome: o --set sobrescreve.
+			for _, f := range t.Fields {
+				if f.Name != catalog.FieldName && f.Suggest != "" {
+					if _, ok := values[f.Name]; !ok {
+						values[f.Name] = resource.Suggest(f, ctx)
+					}
+				}
+			}
 			for _, s := range sets {
 				if err := resource.ApplySet(t, values, s); err != nil {
 					return err

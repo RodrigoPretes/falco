@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "falco/functionapp.schema.json",
+  "x-falco-order": 20,
+  "title": "Falco — Function App (Linux)",
+  "type": "object",
+  "required": [
+    "falco",
+    "parameters"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "falco": {
+      "type": "object",
+      "required": [
+        "resource",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resource": {
+          "const": "functionapp"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "solution",
+        "environment",
+        "name",
+        "app_service_plan",
+        "subnet",
+        "runtime",
+        "runtime_version",
+        "storage_account_name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "solution": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$"
+        },
+        "environment": {
+          "enum": [
+            "hml",
+            "prd"
+          ]
+        },
+        "name": {
+          "description": "Nome da function app: 2-60 caracteres, letras, números e hífen, único no Azure.",
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]{0,58}[a-zA-Z0-9]$",
+          "x-falco-prompt": "Nome da function app",
+          "x-falco-suggest": "func-{superintendencia}-{solution}-{environment}"
+        },
+        "location": {
+          "description": "Região do function app (a mesma do App Service Plan e da subnet).",
+          "x-falco-kind": "region",
+          "enum": [
+            "brazilsouth",
+            "eastus2",
+            "eastus",
+            "centralus",
+            "southcentralus",
+            "westus2",
+            "westus3"
+          ]
+        },
+        "app_service_plan": {
+          "description": "App Service Plan desta solution/ambiente (mesma região).",
+          "x-falco-prompt": "App Service Plan",
+          "x-falco-kind": "ref",
+          "x-falco-ref": "appserviceplan",
+          "x-falco-ref-same-location": true,
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+$"
+        },
+        "subnet": {
+          "description": "Subnet de integração (VNet existente do catálogo config/networks.json, delegada a Microsoft.Web/serverFarms). Todo o tráfego de saída do app passa pela VNet.",
+          "x-falco-prompt": "VNet/subnet de integração",
+          "x-falco-kind": "subnet",
+          "x-falco-subnet-purpose": "appservice",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+        },
+        "runtime": {
+          "description": "Stack das functions.",
+          "x-falco-prompt": "Runtime",
+          "enum": [
+            "dotnet-isolated",
+            "node",
+            "python",
+            "java",
+            "powershell"
+          ]
+        },
+        "runtime_version": {
+          "description": "Versão do runtime. Exemplos: dotnet-isolated 8.0 · node 22 · python 3.12 · java 21 · powershell 7.4.",
+          "x-falco-prompt": "Versão do runtime",
+          "type": "string",
+          "pattern": "^[0-9A-Za-z.-]{1,20}$"
+        },
+        "storage_account_name": {
+          "description": "Storage account próprio da function app (estado do host): 3-24 caracteres, só minúsculas e números, único no Azure.",
+          "x-falco-prompt": "Storage da function app",
+          "x-falco-suggest": "stfn{solution}{environment}",
+          "type": "string",
+          "pattern": "^[a-z0-9]{3,24}$"
+        },
+        "managed_identity": {
+          "description": "Managed identity desta solution (acesso a Key Vault, ACR, Service Bus... via roleassignment). Precisa já existir na main (o plan lê o client ID).",
+          "x-falco-prompt": "Managed identity",
+          "x-falco-kind": "ref",
+          "x-falco-ref": "managedidentity",
+          "x-falco-ref-lookup": true,
+          "x-falco-ask": true,
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+$"
+        },
+        "app_settings": {
+          "description": "Variáveis de ambiente NÃO secretas. Segredo: use referência ao Key Vault, ex.: @Microsoft.KeyVault(VaultName=kv-x;SecretName=DB-PASSWORD), com a managed identity lendo o cofre.",
+          "x-falco-prompt": "App settings",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "health_check_path": {
+          "description": "Caminho do health check (ex.: /health). Vazio = desligado.",
+          "x-falco-prompt": "Health check",
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9/_.-]*$"
+        },
+        "always_on": {
+          "description": "Mantém o host carregado. Use false em planos EP* (Functions Premium).",
+          "x-falco-prompt": "Always on?",
+          "type": "boolean",
+          "default": true
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-falco-prompt": "Tags extras",
+          "description": "Tags extras (solution, environment, superintendencia e managed_by são automáticas)."
+        }
+      }
+    },
+    "sops": {
+      "type": "object"
+    }
+  },
+  "description": "Function app Linux (Functions v4) num App Service Plan da solution, integrada a uma VNet existente do catálogo, HTTPS only, TLS 1.2, sem FTP/publicação por senha, com storage account próprio para o host."
+}

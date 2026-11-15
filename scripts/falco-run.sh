@@ -140,19 +140,21 @@ NETWORKS="$FALCO_DIR/config/networks.json"
 DOMAINS="$FALCO_DIR/config/domains.json"
 ROLES="$FALCO_DIR/config/roles.json"
 
-# Campos de catálogo/referência de um tipo: "<campo>\t<kind>\t<extra>" (extra = purpose, tipo ref, ref-from, lookup).
+# Campos de catálogo/referência de um tipo: "<campo>\t<kind>\t<extra>\t<lookup>\t<mesma região>"
+# (extra = purpose, tipo ref ou "@<campo ref-from>").
 catalog_fields() { # $1 = schema
   jq -r '.properties.parameters.properties | to_entries[]
     | select(.value["x-falco-kind"] | IN("subnet", "domain", "ref", "role"))
     | [.key, .value["x-falco-kind"],
        (.value["x-falco-subnet-purpose"] // .value["x-falco-ref"] // ("@" + (.value["x-falco-ref-from"] // ""))),
-       (.value["x-falco-ref-lookup"] // false | tostring)] | @tsv' "$1"
+       (.value["x-falco-ref-lookup"] // false | tostring),
+       (.value["x-falco-ref-same-location"] // false | tostring)] | @tsv' "$1"
 }
 
 # Confere subnets, domínios, referências e roles contra os catálogos e o próprio repo.
 validate_catalogs() { # $1 = arquivo relativo, $2 = schema, $3 = solution, $4 = env
-  local f="$1" path="$SUP_DIR/$1" solution="$3" env="$4" field kind extra lookup val
-  while IFS=$'\t' read -r field kind extra lookup; do
+  local f="$1" path="$SUP_DIR/$1" solution="$3" env="$4" field kind extra lookup same_loc val
+  while IFS=$'\t' read -r field kind extra lookup same_loc; do
     [[ -z "$field" ]] && continue
     val=$(jq -r --arg k "$field" '.parameters[$k] // empty' "$path")
     [[ -z "$val" ]] && continue
@@ -183,6 +185,13 @@ validate_catalogs() { # $1 = arquivo relativo, $2 = schema, $3 = solution, $4 = 
           fail "$f" "$field: '$val' não existe (falta $ref). Declare o $rtype antes ou corrija o nome."
         elif [[ "$lookup" == "true" ]] && git -C "$SUP_DIR" diff --name-only --diff-filter=A "$BASE_REF" HEAD -- "$ref" | grep -q .; then
           fail "$f" "$field: $ref é criado neste mesmo PR, mas o plan precisa ler esse $rtype já existente. Faça o merge do $rtype primeiro (PR separado) e depois este."
+        elif [[ "$same_loc" == "true" ]]; then
+          local ref_loc my_loc
+          ref_loc=$(jq -r '.parameters.location // empty' "$SUP_DIR/$ref")
+          my_loc=$(jq -r '.parameters.location // empty' "$path")
+          if [[ -n "$ref_loc" && "$ref_loc" != "$my_loc" ]]; then
+            fail "$f" "$field: '$val' está em $ref_loc e este recurso em $my_loc (precisam da mesma região)"
+          fi
         fi
         ;;
       role)
