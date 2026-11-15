@@ -129,8 +129,11 @@ Tipos de campo que a CLI entende: `string` (+`pattern`), `integer`, `boolean`, `
   (sub-recurso → IP) fica no stack.
 - **Regras entre campos** (ex.: "subnet só no Premium"): `if/then` no schema (CLI e pipeline) + `validation` na
   variável do stack (Terraform ≥ 1.9 aceita referência a outras variáveis) + `precondition` no módulo.
-- **Segredos**: preferir gerar no Terraform (`random_password`) e gravar num Key Vault da solution a passar senha
-  pelo Git. Quando o valor vier do dev: `x-falco-kind: secrets` (SOPS).
+- **Segredos**: preferir gerar na pipeline e nunca passar pelo Git: `ephemeral "random_password"` + atributos
+  **write-only** (`*_wo` + `*_wo_version`, Terraform ≥ 1.11) no recurso e no `azurerm_key_vault_secret` (`value_wo`)
+  de um Key Vault da solution — o valor não fica no tfstate; rotação incrementando um `*_version` no JSON (ver
+  `modules/postgresql`). Quando o valor vier do dev: `x-falco-kind: secrets` (SOPS). Nos testes com
+  `mock_provider`, recurso ephemeral não é mockável: use o provider `random` real (roda local).
 - **Região**: recurso na região escolhida (`x-falco-kind: region`); RG e role assignment sempre `brazilsouth`.
 - **PRD mais rígido** via `var.environment == "prd" ? ... : ...` (ex.: purge protection, retenção, HA).
 
@@ -258,6 +261,9 @@ subnets e nas zonas privadas; sem escrita de registros DNS) pelo `onboard.sh <su
 | `appserviceplan` | 10 | App Service Plan Linux | B1 padrão; VNet integration exige Basic ou superior; EP1-EP3 = Functions Premium |
 | `webapp` | 20 | web app Linux no plano, integrado a uma VNet do catálogo | `subnet` (appservice) obrigatória, todo o tráfego de saída pela VNet (`vnet_route_all`); `hostname_prefix` + `domain` → tag/output `fqdn` (DNS e certificado wildcard numa etapa futura); runtimes dotnet/node/python/java ou docker (`docker_image`, pull pela VNet com a managed identity); HTTPS only, TLS 1.2, sem FTP/publicação por senha |
 | `functionapp` | 20 | function app Linux (Functions v4) no plano, integrada a uma VNet do catálogo | storage próprio do host (`storage_account_name`) com chave de acesso — provisório; runtimes dotnet-isolated/node/python/java/powershell; `always_on` false em EP* |
+| `postgresql` | 20 | PostgreSQL Flexible Server (14/15/16) + bancos | privado: VNet injection na subnet `postgresql` do catálogo + zona privada do catálogo; senha do admin gerada na pipeline, **write-only** (fora do tfstate) e gravada no Key Vault da solution (`password_keyvault`, segredo `<servidor>-admin-password`); rotação: `password_version`; HA ZoneRedundant (não em B_*) |
+| `mysql` | 20 | MySQL Flexible Server (8.0) + bancos (utf8mb4) | igual ao postgresql, com `storage_gb` e subnet `mysql` |
+| `vm` | 20 | VM Linux (Ubuntu 24.04/22.04, Debian 12, RHEL 9) + NIC + discos | sem IP público, só chave SSH (senha desligada) ou login Entra ID (`entra_login` + roles Virtual Machine User/Administrator Login); NSG da solution na NIC; managed identity opcional (por convenção, mesmo PR); `data_disks` editados no JSON |
 | `containerregistry` | 10 | Azure Container Registry | sem admin e sem pull anônimo; **Premium**: privado + private endpoint + `retention_days`; **Basic/Standard**: público; roles `AcrPull`/`AcrPush` |
 | `roleassignment` | 90 | uma role da allowlist no RG ou num recurso da solution | `location` fixo em brazilsouth; managed identity precisa existir antes (PR separado) |
 
@@ -367,6 +373,37 @@ Escopo no RG inteiro: `"target_type": "resourcegroup"` sem `target_name`.
 }
 ```
 
+`postgresql` — `pix/hml/postgresql/psql-credito-pix-hml.json`
+
+```json
+{
+  "falco": { "resource": "postgresql", "schemaVersion": 1 },
+  "parameters": {
+    "solution": "pix", "environment": "hml", "name": "psql-credito-pix-hml", "location": "eastus2",
+    "subnet": "falco-teste-postgresql", "password_keyvault": "kv-credito-pix-hml",
+    "server_version": "16", "sku_name": "B_Standard_B1ms", "storage_mb": 32768,
+    "backup_retention_days": 7, "high_availability": false,
+    "databases": ["pix", "auditoria"], "administrator_login": "falcoadmin", "password_version": 1
+  }
+}
+```
+
+`vm` — `pix/hml/vm/vm-pix-hml.json`
+
+```json
+{
+  "falco": { "resource": "vm", "schemaVersion": 1 },
+  "parameters": {
+    "solution": "pix", "environment": "hml", "name": "vm-pix-hml", "location": "eastus2",
+    "subnet": "falco-teste-vm", "size": "Standard_B2s", "image": "ubuntu-24.04",
+    "admin_username": "falcoadmin", "admin_ssh_public_key": "ssh-ed25519 AAAA... rodrigo@notebook",
+    "nsg": "nsg-pix-hml", "managed_identity": "id-pix-hml", "entra_login": true,
+    "os_disk_size_gb": 64, "os_disk_type": "StandardSSD_LRS",
+    "data_disks": [{ "lun": 0, "size_gb": 128, "type": "StandardSSD_LRS" }]
+  }
+}
+```
+
 CLI:
 
 ```bash
@@ -382,14 +419,16 @@ falco new webapp --solution pix --env hml --set app_service_plan=asp-pix-hml \
   --set runtime=docker --set docker_image=acrcreditopixhml.azurecr.io/pix/api:1.0.0 --set managed_identity=id-pix-hml
 falco new functionapp --solution pix --env hml --set app_service_plan=asp-pix-hml \
   --set subnet=falco-teste-appservice --set runtime=python --set runtime_version=3.12
+falco new postgresql --solution pix --env hml --set subnet=falco-teste-postgresql \
+  --set password_keyvault=kv-credito-pix-hml --set databases=pix,auditoria
+falco new vm --solution pix --env hml --set subnet=falco-teste-vm --set nsg=nsg-pix-hml \
+  --set "admin_ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)"
 falco new managedidentity --solution pix --env hml
 falco new roleassignment --solution pix --env hml --name ra-pix-kv-leitura \
   --set target_type=keyvault --set target_name=kv-credito-pix-hml \
   --set "role=Key Vault Secrets User" --set managed_identity=id-pix-hml
 ```
 
-### Próximos tipos (planejados)
-
-| Fase | Tipos | Pontos principais |
-|---|---|---|
-| 4 | `postgresql`, `mysql`, `vm` | bancos Flexible Server com VNet injection e senha gerada gravada num Key Vault da solution; VM só Linux, chave SSH, sem IP público, NSG na NIC |
+Senha do banco: o app lê do Key Vault (referência `@Microsoft.KeyVault(VaultName=kv-credito-pix-hml;SecretName=psql-credito-pix-hml-admin-password)`
+no `app_settings` do webapp, com a managed identity tendo *Key Vault Secrets User* no cofre). Para trocar a senha,
+incremente `password_version` no JSON e abra o PR.

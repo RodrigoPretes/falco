@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "falco/mysql.schema.json",
+  "x-falco-order": 20,
+  "title": "Falco — MySQL Flexible Server",
+  "type": "object",
+  "required": [
+    "falco",
+    "parameters"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "falco": {
+      "type": "object",
+      "required": [
+        "resource",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resource": {
+          "const": "mysql"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "solution",
+        "environment",
+        "name",
+        "subnet",
+        "password_keyvault"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "solution": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$"
+        },
+        "environment": {
+          "enum": [
+            "hml",
+            "prd"
+          ]
+        },
+        "name": {
+          "description": "Nome do servidor MySQL: 3-63 caracteres, minúsculas, números e hífen, único no Azure.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+          "x-falco-prompt": "Nome do servidor MySQL",
+          "x-falco-suggest": "mysql-{superintendencia}-{solution}-{environment}"
+        },
+        "location": {
+          "description": "Região do servidor (a mesma da subnet).",
+          "x-falco-kind": "region",
+          "enum": [
+            "brazilsouth",
+            "eastus2",
+            "eastus",
+            "centralus",
+            "southcentralus",
+            "westus2",
+            "westus3"
+          ]
+        },
+        "subnet": {
+          "description": "Subnet delegada ao MySQL Flexible Server (catálogo config/networks.json). Sem acesso público: o banco só é acessível pela VNet.",
+          "x-falco-prompt": "VNet/subnet",
+          "x-falco-kind": "subnet",
+          "x-falco-subnet-purpose": "mysql",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+        },
+        "password_keyvault": {
+          "description": "Key Vault desta solution/ambiente onde o Falco grava a senha do admin (segredo <servidor>-admin-password). A senha é gerada na pipeline e não fica no tfstate nem no Git.",
+          "x-falco-prompt": "Key Vault da senha do admin",
+          "x-falco-kind": "ref",
+          "x-falco-ref": "keyvault",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+$"
+        },
+        "server_version": {
+          "description": "Versão do MySQL.",
+          "x-falco-prompt": "Versão",
+          "enum": [
+            "8.0.21"
+          ],
+          "default": "8.0.21"
+        },
+        "sku_name": {
+          "description": "Tamanho: B_* (burstable, sem alta disponibilidade), GP_* (uso geral), MO_* (memória).",
+          "x-falco-prompt": "SKU",
+          "x-falco-ask": true,
+          "enum": [
+            "B_Standard_B1ms",
+            "B_Standard_B2s",
+            "GP_Standard_D2ds_v4",
+            "GP_Standard_D4ds_v4",
+            "MO_Standard_E2ds_v4"
+          ],
+          "default": "B_Standard_B1ms"
+        },
+        "storage_gb": {
+          "description": "Armazenamento em GB (20-16384); cresce sozinho se encher (auto grow).",
+          "x-falco-prompt": "Armazenamento (GB)",
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 16384,
+          "default": 20
+        },
+        "backup_retention_days": {
+          "description": "Dias de retenção de backup (7-35).",
+          "x-falco-prompt": "Retenção de backup (dias)",
+          "type": "integer",
+          "minimum": 7,
+          "maximum": 35,
+          "default": 7
+        },
+        "high_availability": {
+          "description": "Réplica em outra zona (ZoneRedundant). Não existe nos SKUs B_*.",
+          "x-falco-prompt": "Alta disponibilidade?",
+          "type": "boolean",
+          "default": false
+        },
+        "databases": {
+          "description": "Bancos a criar no servidor. Minúsculas, números e sublinhado.",
+          "x-falco-prompt": "Bancos",
+          "x-falco-ask": true,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_][a-z0-9_]{0,62}$"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "administrator_login": {
+          "description": "Usuário administrador (não pode ser admin, root, azure_superuser...).",
+          "x-falco-prompt": "Usuário admin",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{2,62}$",
+          "default": "falcoadmin"
+        },
+        "password_version": {
+          "description": "Incremente para gerar uma senha nova (rotação): o Falco troca no servidor e no Key Vault.",
+          "x-falco-prompt": "Versão da senha",
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-falco-prompt": "Tags extras",
+          "description": "Tags extras (solution, environment, superintendencia e managed_by são automáticas)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "sku_name": {
+                "pattern": "^B_"
+              }
+            },
+            "required": [
+              "sku_name"
+            ]
+          },
+          "then": {
+            "properties": {
+              "high_availability": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "not": {
+            "properties": {
+              "administrator_login": {
+                "enum": [
+                  "admin",
+                  "administrator",
+                  "root",
+                  "azure_superuser",
+                  "azure_pg_admin",
+                  "postgres",
+                  "guest",
+                  "public",
+                  "sa",
+                  "mysql"
+                ]
+              }
+            },
+            "required": [
+              "administrator_login"
+            ]
+          }
+        }
+      ]
+    },
+    "sops": {
+      "type": "object"
+    }
+  },
+  "description": "MySQL Flexible Server privado (VNet injection numa subnet delegada do catálogo, zona DNS privada do catálogo, sem acesso público). A senha do admin é gerada na pipeline (write-only: não fica no tfstate nem no Git) e gravada no Key Vault indicado; rotação incrementando password_version."
+}

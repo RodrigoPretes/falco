@@ -414,3 +414,71 @@ func TestFluxoFase3(t *testing.T) {
 		t.Errorf("validate: %v %s", err, out)
 	}
 }
+
+func TestFluxoFase4(t *testing.T) {
+	dir := repoTemp(t, "credito")
+	const sshKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIv2g/yP2ZIwOjWAWXzggFVcz6nD1jo3u+rM0/ABDyvw teste"
+	if out, err := run(t, "new", "keyvault", "--solution", "pix", "--env", "hml"); err != nil {
+		t.Fatal(err, out)
+	}
+	// Banco: Key Vault da senha + subnet delegada; storage_mb é enum numérico.
+	if out, err := run(t, "new", "postgresql", "--solution", "pix", "--env", "hml",
+		"--set", "subnet=falco-teste-postgresql", "--set", "password_keyvault=kv-credito-pix-hml",
+		"--set", "storage_mb=65536", "--set", "databases=pix,auditoria"); err != nil {
+		t.Fatal(err, out)
+	}
+	pg := read(t, dir, "pix/hml/postgresql/psql-credito-pix-hml.json")
+	for _, want := range []string{`"storage_mb": 65536`, `"server_version": "16"`, `"password_version": 1`, `"administrator_login": "falcoadmin"`} {
+		if !strings.Contains(pg, want) {
+			t.Errorf("falta %s:\n%s", want, pg)
+		}
+	}
+	if out, err := run(t, "new", "mysql", "--solution", "pix", "--env", "hml",
+		"--set", "subnet=falco-teste-mysql", "--set", "password_keyvault=kv-credito-pix-hml"); err != nil {
+		t.Fatal(err, out)
+	}
+	// VM: NSG na mesma região, chave SSH pública.
+	if out, err := run(t, "new", "nsg", "--solution", "pix", "--env", "hml"); err != nil {
+		t.Fatal(err, out)
+	}
+	if out, err := run(t, "new", "vm", "--solution", "pix", "--env", "hml",
+		"--set", "subnet=falco-teste-vm", "--set", "nsg=nsg-pix-hml", "--set", "admin_ssh_public_key="+sshKey); err != nil {
+		t.Fatal(err, out)
+	}
+	if out, err := run(t, "validate"); err != nil {
+		t.Errorf("validate: %v %s", err, out)
+	}
+
+	cases := map[string][]string{
+		"banco sem Key Vault": {"postgresql", "--name", "psql-a", "--set", "subnet=falco-teste-postgresql", "--set", "password_keyvault=kv-x"},
+		"subnet de mysql no postgres": {"postgresql", "--name", "psql-b", "--set", "subnet=falco-teste-mysql",
+			"--set", "password_keyvault=kv-credito-pix-hml"},
+		"storage fora da lista": {"postgresql", "--name", "psql-c", "--set", "subnet=falco-teste-postgresql",
+			"--set", "password_keyvault=kv-credito-pix-hml", "--set", "storage_mb=1000"},
+		"NSG em outra região": {"vm", "--name", "vm-br", "--region", "brazilsouth", "--set", "subnet=falco-teste-vm",
+			"--set", "nsg=nsg-pix-hml", "--set", "admin_ssh_public_key=" + sshKey},
+		"chave privada no lugar da pública": {"vm", "--name", "vm-x", "--set", "subnet=falco-teste-vm",
+			"--set", "admin_ssh_public_key=-----BEGIN OPENSSH PRIVATE KEY-----"},
+	}
+	for name, c := range cases {
+		args := append([]string{"new", c[0], "--solution", "pix", "--env", "hml"}, c[1:]...)
+		if out, err := run(t, args...); err == nil {
+			t.Errorf("%s: deveria falhar: %s", name, out)
+		}
+	}
+
+	// Regras do schema que o validate pega (JSON editado à mão): HA em burstable e login reservado.
+	pgPath := filepath.Join(dir, "pix/hml/postgresql/psql-credito-pix-hml.json")
+	orig := read(t, dir, "pix/hml/postgresql/psql-credito-pix-hml.json")
+	for name, bad := range map[string]string{
+		"HA em burstable": strings.Replace(orig, `"high_availability": false`, `"high_availability": true`, 1),
+		"login reservado": strings.Replace(orig, `"administrator_login": "falcoadmin"`, `"administrator_login": "postgres"`, 1),
+	} {
+		if err := os.WriteFile(pgPath, []byte(bad), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := run(t, "validate"); err == nil {
+			t.Errorf("%s: validate deveria falhar: %s", name, out)
+		}
+	}
+}

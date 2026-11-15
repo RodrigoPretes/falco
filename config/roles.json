@@ -15,9 +15,9 @@
     { "name": "AcrPull", "id": "7f951dda-4ed3-4680-a7ca-43fe172d538d", "targets": ["resourcegroup", "containerregistry"] },
     { "name": "AcrPush", "id": "8311e382-0749-4cb8-b61a-304f252e45ec", "targets": ["resourcegroup", "containerregistry"] },
     { "name": "Managed Identity Operator", "id": "f1a07417-d97a-45cb-824c-7a7467783830", "targets": ["resourcegroup", "managedidentity"] },
-    { "name": "Virtual Machine User Login", "id": "fb879df8-f326-4884-b1cf-06f3ad86be52", "targets": ["resourcegroup"] },
-    { "name": "Virtual Machine Administrator Login", "id": "1c0163c0-47e6-4577-8991-ea5c82e286e4", "targets": ["resourcegroup"] },
-    { "name": "Monitoring Metrics Publisher", "id": "3913510d-42f4-4e42-8a64-420c390055eb", "targets": ["resourcegroup"] },
-    { "name": "Reader", "id": "acdd72a7-3385-48ef-bd42-f606fba81ae7", "targets": ["resourcegroup", "keyvault", "managedidentity", "nsg", "storage", "servicebus", "containerregistry", "appserviceplan", "webapp", "functionapp"] }
+    { "name": "Virtual Machine User Login", "id": "fb879df8-f326-4884-b1cf-06f3ad86be52", "targets": ["resourcegroup", "vm"] },
+    { "name": "Virtual Machine Administrator Login", "id": "1c0163c0-47e6-4577-8991-ea5c82e286e4", "targets": ["resourcegroup", "vm"] },
+    { "name": "Monitoring Metrics Publisher", "id": "3913510d-42f4-4e42-8a64-420c390055eb", "targets": ["resourcegroup", "vm"] },
+    { "name": "Reader", "id": "acdd72a7-3385-48ef-bd42-f606fba81ae7", "targets": ["resourcegroup", "keyvault", "managedidentity", "nsg", "storage", "servicebus", "containerregistry", "appserviceplan", "webapp", "functionapp", "postgresql", "mysql", "vm"] }
   ]
 }
