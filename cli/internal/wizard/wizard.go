@@ -213,6 +213,9 @@ func (w *Wizard) Run() (resource.Request, error) {
 		if !f.Asked() {
 			continue
 		}
+		if _, ok := req.Values[f.Name]; !ok && f.Suggest != "" {
+			req.Values[f.Name] = resource.Suggest(f, req.Ctx)
+		}
 		v, err := w.askField(f, req)
 		if err != nil {
 			return req, err
@@ -270,7 +273,8 @@ func (w *Wizard) pick(f catalog.Field, opts []huh.Option[string], desc string) (
 
 func (w *Wizard) askField(f catalog.Field, req resource.Request) (any, error) {
 	title := f.Prompt
-	if !f.Required {
+	// Campo condicional (x-falco-when) é obrigatório quando vale (if/then no schema): não marca como opcional.
+	if !f.Required && len(f.When) == 0 {
 		title += " (opcional)"
 	}
 	env := req.Ctx.Environment
@@ -380,6 +384,9 @@ func (w *Wizard) askField(f catalog.Field, req resource.Request) (any, error) {
 		text := ""
 		if f.Default != nil {
 			text = fmt.Sprint(f.Default)
+		}
+		if v, ok := req.Values[f.Name]; ok && f.Suggest != "" {
+			text = fmt.Sprint(v)
 		}
 		desc := f.Description
 		switch f.Kind {

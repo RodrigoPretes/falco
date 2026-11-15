@@ -88,7 +88,7 @@ Regras fixas (validadas pela pipeline e pela CLI):
 |---|---|---|
 | `x-falco-order: <n>` | raiz do schema | camada de processamento: `0` solution · `10` base (managedidentity, nsg, keyvault, storage, servicebus, containerregistry, appserviceplan) · `20` compute/dados (webapp, functionapp, postgresql, mysql, vm) · `90` roleassignment. Sem anotação = 50 (o teste da CLI exige declarar). |
 | `x-falco-prompt` | campo | texto da pergunta |
-| `x-falco-suggest` | campo | sugestão (`{superintendencia}`, `{solution}`, `{environment}`), encurtada até casar com o `pattern` |
+| `x-falco-suggest` | campo (qualquer string) | sugestão (`{superintendencia}`, `{solution}`, `{environment}`), encurtada até casar com o `pattern` (nomes só alfanuméricos: sem hífens, terminando no ambiente). No `falco new` vira o valor se não houver `--set` |
 | `x-falco-ask: true` | campo opcional | pergunta mesmo sem ser `required` |
 | `x-falco-when: {"campo": "valor" \| ["v1","v2"]}` | campo | só pergunta/grava se os campos citados tiverem esses valores (use `if/then` no schema para a regra valer também na validação) |
 | `x-falco-kind: region` | `location` | vem do passo "Região"; `enum` = `config/regions.json` (teste confere) |
@@ -98,6 +98,7 @@ Regras fixas (validadas pela pipeline e pela CLI):
 | `x-falco-kind: ref` + `x-falco-ref: <tipo>` | string | nome de outro recurso **da mesma solution/ambiente** (o JSON dele precisa existir) |
 | `x-falco-ref-from: <campo>` | string ref | tipo referenciado vem de outro campo (ex.: `target_type` do roleassignment) |
 | `x-falco-ref-lookup: true` | string ref | o Terraform **lê** o recurso no plan (data source): ele precisa já existir na main → criar em PR separado |
+| `x-falco-ref-same-location: true` | string ref | o recurso referenciado precisa estar na mesma região (ex.: webapp e App Service Plan) |
 | `x-falco-kind: role` | string | role de `config/roles.json` (`enum` igual ao config — teste confere) |
 | `type: array` de `object` | campo | lista de objetos (ex.: regras de NSG): a CLI grava o `default` e o dev edita o JSON |
 
@@ -254,6 +255,9 @@ subnets e nas zonas privadas; sem escrita de registros DNS) pelo `onboard.sh <su
 | `nsg` | 10 | Network Security Group + regras | associado à NIC das VMs, nunca à subnet do catálogo |
 | `storage` | 10 | storage account StorageV2 privado + containers + filas + private endpoint de blob (e queue, com filas) | sem acesso público e sem chave de acesso (só Entra ID); `private_endpoint_subnet` obrigatório; roles `Storage Blob/Queue Data *` |
 | `servicebus` | 10 | namespace + filas + tópicos | só Entra ID (`local_auth` desligado); **Premium**: privado + private endpoint (`private_endpoint_subnet` obrigatório, `capacity`); **Standard**: público (o Azure não tem private endpoint no Standard); roles `Azure Service Bus Data Sender/Receiver` |
+| `appserviceplan` | 10 | App Service Plan Linux | B1 padrão; VNet integration exige Basic ou superior; EP1-EP3 = Functions Premium |
+| `webapp` | 20 | web app Linux no plano, integrado a uma VNet do catálogo | `subnet` (appservice) obrigatória, todo o tráfego de saída pela VNet (`vnet_route_all`); `hostname_prefix` + `domain` → tag/output `fqdn` (DNS e certificado wildcard numa etapa futura); runtimes dotnet/node/python/java ou docker (`docker_image`, pull pela VNet com a managed identity); HTTPS only, TLS 1.2, sem FTP/publicação por senha |
+| `functionapp` | 20 | function app Linux (Functions v4) no plano, integrada a uma VNet do catálogo | storage próprio do host (`storage_account_name`) com chave de acesso — provisório; runtimes dotnet-isolated/node/python/java/powershell; `always_on` false em EP* |
 | `containerregistry` | 10 | Azure Container Registry | sem admin e sem pull anônimo; **Premium**: privado + private endpoint + `retention_days`; **Basic/Standard**: público; roles `AcrPull`/`AcrPush` |
 | `roleassignment` | 90 | uma role da allowlist no RG ou num recurso da solution | `location` fixo em brazilsouth; managed identity precisa existir antes (PR separado) |
 
@@ -344,6 +348,25 @@ Escopo no RG inteiro: `"target_type": "resourcegroup"` sem `target_name`.
 }
 ```
 
+`webapp` — `pix/hml/webapp/app-credito-pix-hml.json` (VNet do catálogo + nome DNS `pix-api.hml.empresa.com.br`)
+
+```json
+{
+  "falco": { "resource": "webapp", "schemaVersion": 1 },
+  "parameters": {
+    "solution": "pix", "environment": "hml", "name": "app-credito-pix-hml", "location": "eastus2",
+    "app_service_plan": "asp-pix-hml",
+    "subnet": "falco-teste-appservice",
+    "hostname_prefix": "pix-api", "domain": "hml.empresa.com.br",
+    "runtime": "node", "runtime_version": "22-lts",
+    "managed_identity": "id-pix-hml",
+    "app_settings": { "NODE_ENV": "production", "DB_PASSWORD": "@Microsoft.KeyVault(VaultName=kv-credito-pix-hml;SecretName=DB-PASSWORD)" },
+    "health_check_path": "/health",
+    "always_on": true
+  }
+}
+```
+
 CLI:
 
 ```bash
@@ -353,6 +376,12 @@ falco new servicebus --solution pix --env hml --set sku=Premium --set private_en
 falco new roleassignment --solution pix --env hml --name ra-pix-sb-envio \
   --set target_type=servicebus --set target_name=sb-credito-pix-hml \
   --set "role=Azure Service Bus Data Sender" --set managed_identity=id-pix-hml
+falco new appserviceplan --solution pix --env hml --set sku_name=P0v3
+falco new webapp --solution pix --env hml --set app_service_plan=asp-pix-hml \
+  --set subnet=falco-teste-appservice --set hostname_prefix=pix-api \
+  --set runtime=docker --set docker_image=acrcreditopixhml.azurecr.io/pix/api:1.0.0 --set managed_identity=id-pix-hml
+falco new functionapp --solution pix --env hml --set app_service_plan=asp-pix-hml \
+  --set subnet=falco-teste-appservice --set runtime=python --set runtime_version=3.12
 falco new managedidentity --solution pix --env hml
 falco new roleassignment --solution pix --env hml --name ra-pix-kv-leitura \
   --set target_type=keyvault --set target_name=kv-credito-pix-hml \
@@ -363,5 +392,4 @@ falco new roleassignment --solution pix --env hml --name ra-pix-kv-leitura \
 
 | Fase | Tipos | Pontos principais |
 |---|---|---|
-| 3 | `appserviceplan`, `webapp`, `functionapp` | webapp: subnet `appservice` do catálogo (VNet integration), `hostname_prefix` (1º rótulo) + `domain` wildcard → output `fqdn`; DNS e certificado numa etapa futura |
 | 4 | `postgresql`, `mysql`, `vm` | bancos Flexible Server com VNet injection e senha gerada gravada num Key Vault da solution; VM só Linux, chave SSH, sem IP público, NSG na NIC |

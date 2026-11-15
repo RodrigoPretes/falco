@@ -110,6 +110,7 @@ type Field struct {
 	Ref           string              // x-falco-ref: tipo referenciado (KindRef)
 	RefFrom       string              // x-falco-ref-from: campo que diz o tipo referenciado (KindRef dinâmico)
 	RefLookup     bool                // x-falco-ref-lookup: o Terraform lê o recurso no plan → precisa já existir na main
+	RefSameRegion bool                // x-falco-ref-same-location: o recurso referenciado precisa estar na mesma região
 	When          map[string][]string // x-falco-when: só pergunta se os campos citados tiverem um dos valores
 }
 
@@ -238,6 +239,7 @@ type jsonSchema struct {
 	Ref         string                     `json:"x-falco-ref"`
 	RefFrom     string                     `json:"x-falco-ref-from"`
 	RefLookup   bool                       `json:"x-falco-ref-lookup"`
+	RefSameLoc  bool                       `json:"x-falco-ref-same-location"`
 	When        map[string]json.RawMessage `json:"x-falco-when"`
 	Title       string                     `json:"title"`
 	Description string                     `json:"description"`
@@ -317,6 +319,7 @@ func ParseType(name string, raw []byte) (ResourceType, error) {
 			Ref:           p.Ref,
 			RefFrom:       p.RefFrom,
 			RefLookup:     p.RefLookup,
+			RefSameRegion: p.RefSameLoc,
 		}
 		if len(p.When) > 0 {
 			f.When = map[string][]string{}

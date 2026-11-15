@@ -308,8 +308,22 @@ func (v *Validator) catalogProblems(t catalog.ResourceType, solution, env string
 				continue
 			}
 			ref := FilePath(Context{Solution: solution, Environment: env}, refType, val)
-			if _, err := os.Stat(filepath.Join(v.Root, ref)); err != nil {
+			raw, err := os.ReadFile(filepath.Join(v.Root, ref))
+			if err != nil {
 				out = append(out, fmt.Sprintf("%s: '%s' não existe (falta %s; crie o %s antes)", f.Name, val, ref, refType))
+				continue
+			}
+			if f.RefSameRegion {
+				var refDoc struct {
+					Parameters struct {
+						Location string `json:"location"`
+					} `json:"parameters"`
+				}
+				loc := fmt.Sprint(params["location"])
+				if json.Unmarshal(raw, &refDoc) == nil && refDoc.Parameters.Location != "" && refDoc.Parameters.Location != loc {
+					out = append(out, fmt.Sprintf("%s: '%s' está em %s e este recurso em %s (precisam da mesma região)",
+						f.Name, val, refDoc.Parameters.Location, loc))
+				}
 			}
 		case catalog.KindRole:
 			if v.Roles == nil {
