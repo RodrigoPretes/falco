@@ -35,7 +35,7 @@ jobs:
         with:
           path: repo
           fetch-depth: 0
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: validate
 
@@ -57,7 +57,7 @@ jobs:
         with:
           path: repo
           fetch-depth: 0
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: plan
           environment: ${{ matrix.env }}
@@ -76,7 +76,7 @@ jobs:
           pattern: falco-*
           path: ${{ runner.temp }}/falco-out
           merge-multiple: true
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: report
           report-context: ${{ toJSON(needs) }}
@@ -103,7 +103,7 @@ jobs:
         with:
           path: repo
       - id: gate
-        uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: gate
       # Daqui em diante, exatamente o commit checado (o merge também é preso a ele).
@@ -117,28 +117,28 @@ jobs:
       # workflow do branch no pull_request), então não serve de prova. O apply ainda roda o Checkov antes de aplicar.
       - id: validate
         if: steps.gate.outputs.proceed == 'true'
-        uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: validate
       - id: hml
         if: steps.gate.outputs.proceed == 'true' && contains(steps.gate.outputs.envs, 'hml')
-        uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: apply
           environment: hml
       - id: prd
         if: steps.gate.outputs.proceed == 'true' && contains(steps.gate.outputs.envs, 'prd')
-        uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: apply
           environment: prd
       - id: merge
         if: steps.gate.outputs.proceed == 'true'
-        uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: merge
       - if: always() && steps.gate.outputs.report != 'false'
-        uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+        uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: report
           report-context: >-
@@ -162,7 +162,7 @@ jobs:
         with:
           path: repo
           fetch-depth: 0
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: apply
           environment: hml
@@ -182,7 +182,7 @@ jobs:
         with:
           path: repo
           fetch-depth: 0
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: approve
           environment: prd
@@ -202,7 +202,7 @@ jobs:
         with:
           path: repo
           fetch-depth: 0
-      - uses: RodrigoPretes/falco/.github/actions/falco@v0.4.1
+      - uses: RodrigoPretes/falco/.github/actions/falco@v0.5.0
         with:
           command: apply
           environment: prd
