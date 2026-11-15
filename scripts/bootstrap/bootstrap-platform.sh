@@ -8,13 +8,11 @@
 #   id-falco-platform-<env> + custom role "Falco Solution Creator"        -> cria os RGs das solutions (isolamento)
 #   config/platform.json                                                  -> client IDs da identidade de plataforma
 #   lock ReadOnly nesses resource groups (ver lib.sh)
-#   rg-falco-network-<env> + vnet-falco-<env> + zonas privatelink         -> rede de TESTE do catálogo
 #   custom role "Falco Network Joiner"                                    -> join nas subnets (onboard.sh identity)
-#   config/networks.json                                                  -> catálogo de subnets/zonas (commitar)
+# A rede de teste do catálogo fica em scripts/bootstrap/test-network.sh (up/down/status: só paga quando estiver no ar).
 #
 # Uso: bootstrap-platform.sh            (usa a subscription atual do `az`)
-# Variáveis opcionais: FALCO_LOCATION (padrão brazilsouth), FALCO_ENVS (padrão "hml prd"),
-#   FALCO_TEST_NETWORK=0 para não criar a rede de teste (catálogo com redes reais mantido à mão)
+# Variáveis opcionais: FALCO_LOCATION (padrão brazilsouth), FALCO_ENVS (padrão "hml prd")
 set -euo pipefail
 
 LOCATION="${FALCO_LOCATION:-brazilsouth}"
@@ -101,8 +99,9 @@ if [[ -z "$(az role definition list --custom-role-only true --name "$PLATFORM_RO
   echo "  + criada"
   sleep 30   # replicação da role antes do assignment
 else
+  # Atualização pelo id: o az (>= 2.9x) exige "roleName" no JSON, além do "Name" usado na criação.
   role_id="$(az role definition list --custom-role-only true --name "$PLATFORM_ROLE_NAME" --query '[0].id' -o tsv)"
-  az role definition update --role-definition "$(jq --arg id "$role_id" '. + {id: $id}' <<< "$role_json")" -o none
+  az role definition update --role-definition "$(jq --arg id "$role_id" '. + {id: $id, roleName: .Name}' <<< "$role_json")" -o none
   echo "  = atualizada"
 fi
 
@@ -159,66 +158,12 @@ if [[ -z "$(az role definition list --custom-role-only true --name "$NETWORK_ROL
   echo "  + criada"
 else
   net_role_id="$(az role definition list --custom-role-only true --name "$NETWORK_ROLE_NAME" --query '[0].id' -o tsv)"
-  az role definition update --role-definition "$(jq --arg id "$net_role_id" '. + {id: $id}' <<< "$net_role_json")" -o none
+  az role definition update --role-definition "$(jq --arg id "$net_role_id" '. + {id: $id, roleName: .Name}' <<< "$net_role_json")" -o none
   echo "  = atualizada"
 fi
 
-if [[ "${FALCO_TEST_NETWORK:-1}" == "1" ]]; then
-  # Rede de TESTE: uma VNet por ambiente, na região padrão do ambiente (config/regions.json), com uma subnet por
-  # propósito e as zonas privatelink. Redes reais: catálogo editado à mão (FALCO_TEST_NETWORK=0).
-  PRIVATE_ZONES=(privatelink.postgres.database.azure.com privatelink.mysql.database.azure.com
-    privatelink.blob.core.windows.net privatelink.queue.core.windows.net privatelink.file.core.windows.net
-    privatelink.servicebus.windows.net privatelink.azurecr.io privatelink.vaultcore.azure.net)
-  networks_json="$(jq '{environments: (.environments // {})}' "$FALCO_DIR/config/networks.json")"
-  octet=10
-  for env in "${ENVS[@]}"; do
-    rg="$NETWORK_RG_PREFIX-$env"
-    vnet="vnet-falco-$env"
-    region="$(jq -r --arg e "$env" '.defaults[$e]' "$FALCO_DIR/config/regions.json")"
-    prefix="10.$octet"; octet=$((octet + 10))
-    echo "== rede de teste $env ($rg/$vnet em $region, $prefix.0.0/16)"
-    az group create -n "$rg" -l "$LOCATION" --tags "${tags[@]}" environment="$env" -o none
-    az network vnet show -g "$rg" -n "$vnet" -o none 2>/dev/null || \
-      az network vnet create -g "$rg" -n "$vnet" -l "$region" --address-prefixes "$prefix.0.0/16" \
-        --tags "${tags[@]}" environment="$env" -o none
-
-    # <subnet> <cidr> <purpose> [delegação]
-    while read -r snet cidr purpose delegation; do
-      if ! az network vnet subnet show -g "$rg" --vnet-name "$vnet" -n "$snet" -o none 2>/dev/null; then
-        args=()
-        [[ "$delegation" != "-" ]] && args=(--delegations "$delegation")
-        az network vnet subnet create -g "$rg" --vnet-name "$vnet" -n "$snet" --address-prefixes "$cidr" "${args[@]}" -o none
-        echo "  + $snet ($cidr)"
-      fi
-      snet_id="$(az network vnet subnet show -g "$rg" --vnet-name "$vnet" -n "$snet" --query id -o tsv)"
-      networks_json="$(jq --arg e "$env" --arg k "falco-teste-$purpose" --arg id "$snet_id" --arg r "$region" \
-        --arg p "$purpose" --arg l "VNet de teste do Falco ($vnet/$snet)" \
-        '.environments[$e].subnets[$k] = {id: $id, region: $r, purpose: $p, label: $l}' <<< "$networks_json")"
-    done <<EOF_SUBNETS
-snet-appservice $prefix.1.0/24 appservice Microsoft.Web/serverFarms
-snet-postgresql $prefix.2.0/24 postgresql Microsoft.DBforPostgreSQL/flexibleServers
-snet-mysql $prefix.3.0/24 mysql Microsoft.DBforMySQL/flexibleServers
-snet-privateendpoints $prefix.4.0/24 privateendpoint -
-snet-vm $prefix.5.0/24 vm -
-EOF_SUBNETS
-
-    vnet_id="$(az network vnet show -g "$rg" -n "$vnet" --query id -o tsv)"
-    for zone in "${PRIVATE_ZONES[@]}"; do
-      az network private-dns zone show -g "$rg" -n "$zone" -o none 2>/dev/null || \
-        az network private-dns zone create -g "$rg" -n "$zone" --tags "${tags[@]}" environment="$env" -o none
-      az network private-dns link vnet show -g "$rg" -z "$zone" -n "link-$vnet" -o none 2>/dev/null || \
-        az network private-dns link vnet create -g "$rg" -z "$zone" -n "link-$vnet" -v "$vnet_id" -e false -o none
-      zone_id="$(az network private-dns zone show -g "$rg" -n "$zone" --query id -o tsv)"
-      networks_json="$(jq --arg e "$env" --arg z "$zone" --arg id "$zone_id" \
-        '.environments[$e].private_dns_zones[$z] = $id' <<< "$networks_json")"
-    done
-    az lock create -n "$NETWORK_LOCK_NAME" -g "$rg" --lock-type CanNotDelete \
-      --notes "Plataforma Falco: rede compartilhada do catálogo (config/networks.json)" -o none
-  done
-  jq --arg l "$(jq -r '."_leia-me"' "$FALCO_DIR/config/networks.json")" '{"_leia-me": $l} + .' <<< "$networks_json" \
-    > "$FALCO_DIR/config/networks.json"
-  echo "== gravado config/networks.json (commitar no repo falco; depois: onboard.sh <sup> identity)"
-fi
+# A rede de TESTE (VNet, subnets, zonas privatelink) tem custo fixo e NÃO é criada aqui: suba só quando for
+# testar com scripts/bootstrap/test-network.sh up (e desça com ... down).
 
 echo
 echo "Pronto. Backends: $(printf 'stfalcotfstate%s ' "${ENVS[@]}")| chaves: https://$KEYS_KV.vault.azure.net"
