@@ -13,7 +13,7 @@ As superintendências (Financeiro, Crédito, Estratégia) declaram recursos em J
 
 Recursos disponíveis: `solution` (resource group `rg-<superintendencia>-<solution>-<env>`), `keyvault`,
 `managedidentity`, `nsg`, `roleassignment`, `storage`, `servicebus`, `containerregistry`, `appserviceplan`,
-`webapp`, `functionapp`.
+`webapp`, `functionapp`, `postgresql`, `mysql`, `vm`.
 
 Para criar um tipo novo siga o checklist de [`docs/novo-tipo-de-recurso.md`](docs/novo-tipo-de-recurso.md)
 (`modules/<tipo>`, `stacks/<tipo>`, `schemas/<tipo>.schema.json` com as anotações `x-falco-*`).

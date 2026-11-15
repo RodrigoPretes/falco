@@ -73,7 +73,10 @@
             "containerregistry",
             "appserviceplan",
             "webapp",
-            "functionapp"
+            "functionapp",
+            "postgresql",
+            "mysql",
+            "vm"
           ],
           "default": "resourcegroup"
         },
@@ -93,7 +96,10 @@
               "containerregistry",
               "appserviceplan",
               "webapp",
-              "functionapp"
+              "functionapp",
+              "postgresql",
+              "mysql",
+              "vm"
             ]
           },
           "type": "string",
