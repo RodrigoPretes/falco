@@ -12,7 +12,7 @@ As superintendências (Financeiro, Crédito, Estratégia) declaram recursos em J
 - **Tipos de recurso — padrão de criação e catálogo**: [`docs/novo-tipo-de-recurso.md`](docs/novo-tipo-de-recurso.md)
 
 Recursos disponíveis: `solution` (resource group `rg-<superintendencia>-<solution>-<env>`), `keyvault`,
-`managedidentity`, `nsg`, `roleassignment`.
+`managedidentity`, `nsg`, `roleassignment`, `storage`, `servicebus`, `containerregistry`.
 
 Para criar um tipo novo siga o checklist de [`docs/novo-tipo-de-recurso.md`](docs/novo-tipo-de-recurso.md)
 (`modules/<tipo>`, `stacks/<tipo>`, `schemas/<tipo>.schema.json` com as anotações `x-falco-*`).

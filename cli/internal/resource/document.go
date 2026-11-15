@@ -161,8 +161,30 @@ func Suggest(f catalog.Field, ctx Context) string {
 	if err != nil || re.MatchString(out) {
 		return out
 	}
-	// Encurta tirando caracteres do meio (preserva o sufixo do ambiente, que diferencia hml/prd).
-	suffix := "-" + ctx.Environment
+	// Encurta tirando caracteres do meio, preservando o sufixo do ambiente (diferencia hml/prd). Nomes só
+	// alfanuméricos (storage account, container registry): tira os hífens e o sufixo vira o próprio ambiente.
+	stripped := strings.ReplaceAll(out, "-", "")
+	for _, try := range []struct{ name, suffix string }{
+		{out, "-" + ctx.Environment},
+		{stripped, ctx.Environment},
+	} {
+		if strings.HasSuffix(try.name, try.suffix) {
+			if c, ok := shorten(re, try.name, try.suffix); ok {
+				return c
+			}
+		}
+	}
+	// Sem sufixo de ambiente na sugestão: só encurta.
+	if c, ok := shorten(re, out, "\x00"); ok {
+		return c
+	}
+	return out
+}
+
+func shorten(re *regexp.Regexp, out, suffix string) (string, bool) {
+	if re.MatchString(out) {
+		return out, true
+	}
 	base := strings.TrimSuffix(out, suffix)
 	for len(base) > 1 {
 		base = strings.TrimRight(base[:len(base)-1], "-")
@@ -171,10 +193,10 @@ func Suggest(f catalog.Field, ctx Context) string {
 			candidate = base
 		}
 		if re.MatchString(candidate) {
-			return candidate
+			return candidate, true
 		}
 	}
-	return out
+	return "", false
 }
 
 // Defaults devolve os valores default (do schema) dos campos opcionais que não são de contexto.

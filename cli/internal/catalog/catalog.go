@@ -98,6 +98,7 @@ type Field struct {
 	Description string
 	Required    bool
 	Enum        []string
+	EnumNumeric bool // enum de números (ex.: capacity 1/2/4): a CLI grava como número
 	Default     any
 	Pattern     string // para string
 	ItemPattern string // para string-list
@@ -363,7 +364,11 @@ func ParseType(name string, raw []byte) (ResourceType, error) {
 			}
 		case len(p.Enum) > 0:
 			f.Kind = KindEnum
+			f.EnumNumeric = true
 			for _, e := range p.Enum {
+				if _, isNum := e.(float64); !isNum {
+					f.EnumNumeric = false
+				}
 				f.Enum = append(f.Enum, fmt.Sprint(e))
 			}
 		case p.FalcoKind == "secrets":

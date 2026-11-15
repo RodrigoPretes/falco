@@ -316,3 +316,42 @@ func TestFluxoRoleAssignment(t *testing.T) {
 		t.Errorf("validate: %v %s", err, out)
 	}
 }
+
+func TestFluxoFase2(t *testing.T) {
+	dir := repoTemp(t, "credito")
+	// Standard: sem private endpoint, não precisa de subnet; campos só do Premium não são gravados.
+	if out, err := run(t, "new", "servicebus", "--solution", "pix", "--env", "hml", "--set", "queues=pedidos,pagamentos"); err != nil {
+		t.Fatal(err, out)
+	}
+	sb := read(t, dir, "pix/hml/servicebus/sb-credito-pix-hml.json")
+	if strings.Contains(sb, "capacity") || strings.Contains(sb, "private_endpoint_subnet") || !strings.Contains(sb, `"pagamentos"`) {
+		t.Errorf("servicebus Standard:\n%s", sb)
+	}
+	if out, err := run(t, "new", "containerregistry", "--solution", "pix", "--env", "hml"); err != nil {
+		t.Fatal(err, out)
+	}
+	if !strings.Contains(read(t, dir, "pix/hml/containerregistry/acrcreditopixhml.json"), `"sku": "Standard"`) {
+		t.Error("ACR padrão Standard")
+	}
+	if out, err := run(t, "validate"); err != nil {
+		t.Errorf("validate: %v %s", err, out)
+	}
+	// Subnet fora do catálogo é recusada antes de gravar.
+	if out, err := run(t, "new", "storage", "--solution", "pix", "--env", "hml", "--set", "private_endpoint_subnet=nao-existe"); err == nil ||
+		!strings.Contains(err.Error(), "catálogo") {
+		t.Errorf("subnet inexistente deveria falhar: %v %s", err, out)
+	}
+	// Role de storage no storage: permitida; de Service Bus no storage: não.
+	if out, err := run(t, "new", "roleassignment", "--solution", "pix", "--env", "hml", "--name", "ra-sb",
+		"--set", "target_type=servicebus", "--set", "target_name=sb-credito-pix-hml",
+		"--set", "role=Azure Service Bus Data Sender", "--set", "principal_type=object_id",
+		"--set", "principal_id=11111111-2222-3333-4444-555555555555"); err != nil {
+		t.Fatal(err, out)
+	}
+	if out, err := run(t, "new", "roleassignment", "--solution", "pix", "--env", "hml", "--name", "ra-x",
+		"--set", "target_type=containerregistry", "--set", "target_name=acrcreditopixhml",
+		"--set", "role=Azure Service Bus Data Sender", "--set", "principal_type=object_id",
+		"--set", "principal_id=11111111-2222-3333-4444-555555555555"); err == nil {
+		t.Errorf("role de Service Bus no ACR deveria falhar: %s", out)
+	}
+}

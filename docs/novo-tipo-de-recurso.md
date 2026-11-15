@@ -34,6 +34,7 @@ solution, um plano de App Service e o web app juntos.
 | Schema | `schemas/<tipo>.schema.json` | contrato do JSON (validação na CLI e na pipeline) + perguntas da CLI (`x-falco-*`) |
 | Stack | `stacks/<tipo>/main.tf` + `.terraform.lock.hcl` | root module fino: variáveis = chaves de `parameters`, backend parcial, provider |
 | Módulo | `modules/<tipo>/{main,variables,outputs}.tf` | a lógica (recursos, tags, regras de segurança) |
+| Módulos auxiliares (se precisar) | `modules/private-endpoint` | peças reaproveitadas pelos tipos; não são tipos (não têm `stacks/`) |
 | Catálogos (se precisar) | `config/networks.json`, `config/domains.json`, `config/roles.json` | valores que a superintendência só **escolhe** (subnets, domínios, roles) |
 | Provider do Azure | `scripts/bootstrap/bootstrap-platform.sh` | registro do resource provider (as stacks usam `resource_provider_registrations = "none"`) |
 
@@ -51,7 +52,9 @@ CLI descobrem sozinhas).
 5. Resource provider novo → lista do `bootstrap-platform.sh` (e rodar o bootstrap).
 6. Lock file: `cd stacks/<tipo> && terraform init -backend=false && terraform providers lock -platform=linux_amd64`.
 7. Local: `terraform fmt -recursive`, `terraform validate` no stack, `go test ./... && go vet ./...`, `gofmt -l .`,
-   `shellcheck -S warning scripts/**/*.sh`.
+   `shellcheck -S warning scripts/**/*.sh`. Lógica condicional (SKU, private endpoint): `terraform test` com
+   `mock_provider "azurerm"` numa cópia do stack sem o bloco `backend` e com um `config/networks.json` de teste
+   (os mocks precisam de `id` no formato do Azure, ex.: `mock_resource "azurerm_x" { defaults = { id = "/subscriptions/..." } }`).
 8. Teste da CLI no estilo de `TestFluxoRoleAssignment` (`cli/internal/commands/commands_test.go`).
 9. Documentação: seção 8 deste arquivo (exemplo de JSON), `README.md` e `CLAUDE.md`.
 10. Release (`scripts/release.sh`) → `FALCO_REF=<tag> onboard.sh <sup> identity` (credenciais da versão) → PR de
@@ -117,7 +120,14 @@ Tipos de campo que a CLI entende: `string` (+`pattern`), `integer`, `boolean`, `
 - **Nunca** alterar VNet/subnet/zonas do catálogo (a identidade só tem *Falco Network Joiner*: `join`).
 - **Rede privada por padrão** em PaaS (VNet injection ou private endpoint). O runner do GitHub não está na VNet:
   evite recursos que o Terraform cria pelo **plano de dados** com acesso público desligado (prefira APIs de ARM,
-  ex.: `azurerm_storage_container` com `storage_account_id`).
+  ex.: `azurerm_storage_container`/`azurerm_storage_queue` com `storage_account_id`; no storage o provider usa
+  `features { storage { data_plane_available = false } }` e `storage_use_azuread = true`).
+- **Private endpoint**: sempre pelo `modules/private-endpoint` (alvo = recurso criado pelo próprio módulo, nunca um ID
+  vindo do JSON; zona privatelink do catálogo; registro A gravado pelo Azure). O stack resolve a subnet e as zonas
+  do catálogo e passa `private_endpoint = { subnet_id, zone_ids }` ao módulo; o output `private_endpoints`
+  (sub-recurso → IP) fica no stack.
+- **Regras entre campos** (ex.: "subnet só no Premium"): `if/then` no schema (CLI e pipeline) + `validation` na
+  variável do stack (Terraform ≥ 1.9 aceita referência a outras variáveis) + `precondition` no módulo.
 - **Segredos**: preferir gerar no Terraform (`random_password`) e gravar num Key Vault da solution a passar senha
   pelo Git. Quando o valor vier do dev: `x-falco-kind: secrets` (SOPS).
 - **Região**: recurso na região escolhida (`x-falco-kind: region`); RG e role assignment sempre `brazilsouth`.
@@ -237,6 +247,9 @@ subnets e nas zonas privadas; sem escrita de registros DNS) pelo `onboard.sh <su
 | `keyvault` | 10 | Key Vault (RBAC) + segredos (SOPS) + `secret_readers` | acesso público ligado (runner fora da VNet) |
 | `managedidentity` | 10 | managed identity user-assigned | permissões via `roleassignment` |
 | `nsg` | 10 | Network Security Group + regras | associado à NIC das VMs, nunca à subnet do catálogo |
+| `storage` | 10 | storage account StorageV2 privado + containers + filas + private endpoint de blob (e queue, com filas) | sem acesso público e sem chave de acesso (só Entra ID); `private_endpoint_subnet` obrigatório; roles `Storage Blob/Queue Data *` |
+| `servicebus` | 10 | namespace + filas + tópicos | só Entra ID (`local_auth` desligado); **Premium**: privado + private endpoint (`private_endpoint_subnet` obrigatório, `capacity`); **Standard**: público (o Azure não tem private endpoint no Standard); roles `Azure Service Bus Data Sender/Receiver` |
+| `containerregistry` | 10 | Azure Container Registry | sem admin e sem pull anônimo; **Premium**: privado + private endpoint + `retention_days`; **Basic/Standard**: público; roles `AcrPull`/`AcrPush` |
 | `roleassignment` | 90 | uma role da allowlist no RG ou num recurso da solution | `location` fixo em brazilsouth; managed identity precisa existir antes (PR separado) |
 
 ### Exemplos
@@ -286,9 +299,55 @@ subnets e nas zonas privadas; sem escrita de registros DNS) pelo `onboard.sh <su
 Para um object ID externo (app registration, grupo): `"principal_type": "object_id", "principal_id": "<guid>"`.
 Escopo no RG inteiro: `"target_type": "resourcegroup"` sem `target_name`.
 
+`storage` — `pix/hml/storage/stcreditopixhml.json` (`private_endpoint_subnet` = chave do catálogo, mesma região)
+
+```json
+{
+  "falco": { "resource": "storage", "schemaVersion": 1 },
+  "parameters": {
+    "solution": "pix", "environment": "hml", "name": "stcreditopixhml", "location": "eastus2",
+    "private_endpoint_subnet": "falco-teste-privateendpoint",
+    "account_replication_type": "LRS", "access_tier": "Hot",
+    "containers": ["comprovantes"], "queues": ["pedidos"],
+    "versioning_enabled": true, "delete_retention_days": 7
+  }
+}
+```
+
+`servicebus` — `pix/hml/servicebus/sb-credito-pix-hml.json` (Premium; no Standard, sem `capacity` e sem subnet)
+
+```json
+{
+  "falco": { "resource": "servicebus", "schemaVersion": 1 },
+  "parameters": {
+    "solution": "pix", "environment": "hml", "name": "sb-credito-pix-hml", "location": "eastus2",
+    "sku": "Premium", "capacity": 1, "private_endpoint_subnet": "falco-teste-privateendpoint",
+    "queues": ["pagamentos"], "topics": ["eventos-pix"]
+  }
+}
+```
+
+`containerregistry` — `pix/hml/containerregistry/acrcreditopixhml.json`
+
+```json
+{
+  "falco": { "resource": "containerregistry", "schemaVersion": 1 },
+  "parameters": {
+    "solution": "pix", "environment": "hml", "name": "acrcreditopixhml", "location": "eastus2",
+    "sku": "Premium", "private_endpoint_subnet": "falco-teste-privateendpoint", "retention_days": 7
+  }
+}
+```
+
 CLI:
 
 ```bash
+falco new storage --solution pix --env hml --set private_endpoint_subnet=falco-teste-privateendpoint \
+  --set containers=comprovantes --set queues=pedidos
+falco new servicebus --solution pix --env hml --set sku=Premium --set private_endpoint_subnet=falco-teste-privateendpoint
+falco new roleassignment --solution pix --env hml --name ra-pix-sb-envio \
+  --set target_type=servicebus --set target_name=sb-credito-pix-hml \
+  --set "role=Azure Service Bus Data Sender" --set managed_identity=id-pix-hml
 falco new managedidentity --solution pix --env hml
 falco new roleassignment --solution pix --env hml --name ra-pix-kv-leitura \
   --set target_type=keyvault --set target_name=kv-credito-pix-hml \
@@ -299,6 +358,5 @@ falco new roleassignment --solution pix --env hml --name ra-pix-kv-leitura \
 
 | Fase | Tipos | Pontos principais |
 |---|---|---|
-| 2 | `storage`, `servicebus`, `containerregistry` | private endpoint na subnet `privateendpoint` do catálogo (Service Bus/ACR só Premium), sem acesso público |
 | 3 | `appserviceplan`, `webapp`, `functionapp` | webapp: subnet `appservice` do catálogo (VNet integration), `hostname_prefix` (1º rótulo) + `domain` wildcard → output `fqdn`; DNS e certificado numa etapa futura |
 | 4 | `postgresql`, `mysql`, `vm` | bancos Flexible Server com VNet injection e senha gerada gravada num Key Vault da solution; VM só Linux, chave SSH, sem IP público, NSG na NIC |

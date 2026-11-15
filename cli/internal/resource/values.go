@@ -45,6 +45,9 @@ func ParseValue(f catalog.Field, text string) (any, error) {
 	case catalog.KindEnum, catalog.KindRole:
 		for _, e := range f.Enum {
 			if e == text {
+				if f.EnumNumeric {
+					return strconv.Atoi(text)
+				}
 				return text, nil
 			}
 		}
