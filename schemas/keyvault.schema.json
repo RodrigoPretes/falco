@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "falco/keyvault.schema.json",
+  "x-falco-order": 10,
   "title": "Falco — Key Vault",
   "type": "object",
   "required": [

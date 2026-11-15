@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "falco/solution.schema.json",
+  "x-falco-order": 0,
   "title": "Falco — solution (resource group)",
   "type": "object",
   "required": [

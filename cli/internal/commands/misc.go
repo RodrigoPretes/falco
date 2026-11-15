@@ -30,10 +30,8 @@ func (a *app) validateCmd() *cobra.Command {
 				return err
 			}
 			a.warnVersion(rc)
-			v := &resource.Validator{Root: rc.root, Types: a.types}
-			if rc.known {
-				v.Superintendencia = &rc.sup
-			} else {
+			v := a.validator(rc)
+			if !rc.known {
 				a.warnUnknown(rc)
 			}
 			files := []string{}

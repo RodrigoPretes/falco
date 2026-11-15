@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "falco/managedidentity.schema.json",
+  "x-falco-order": 10,
+  "title": "Falco — Managed Identity",
+  "type": "object",
+  "required": [
+    "falco",
+    "parameters"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "falco": {
+      "type": "object",
+      "required": [
+        "resource",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resource": {
+          "const": "managedidentity"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "solution",
+        "environment",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "solution": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$"
+        },
+        "environment": {
+          "enum": [
+            "hml",
+            "prd"
+          ]
+        },
+        "name": {
+          "description": "Nome da identidade: 3-64 caracteres, letras, números e hífen.",
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9-]{1,62}[a-zA-Z0-9]$",
+          "x-falco-prompt": "Nome da managed identity",
+          "x-falco-suggest": "id-{solution}-{environment}"
+        },
+        "location": {
+          "description": "Região da identidade.",
+          "x-falco-kind": "region",
+          "enum": [
+            "brazilsouth",
+            "eastus2",
+            "eastus",
+            "centralus",
+            "southcentralus",
+            "westus2",
+            "westus3"
+          ]
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-falco-prompt": "Tags extras",
+          "description": "Tags extras (solution, environment, superintendencia e managed_by são automáticas)."
+        }
+      }
+    },
+    "sops": {
+      "type": "object"
+    }
+  },
+  "description": "Managed identity (user-assigned) para as aplicações da solution. Permissões são dadas com o tipo roleassignment."
+}

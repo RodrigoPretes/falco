@@ -19,6 +19,21 @@ var Superintendencias embed.FS
 //go:embed config/regions.json
 var Regions []byte
 
+// Networks é o catálogo de subnets/zonas privadas existentes por ambiente (config/networks.json).
+//
+//go:embed config/networks.json
+var Networks []byte
+
+// Domains são os domínios wildcard por ambiente (config/domains.json).
+//
+//go:embed config/domains.json
+var Domains []byte
+
+// Roles é a allowlist de roles atribuíveis pelas superintendências (config/roles.json).
+//
+//go:embed config/roles.json
+var Roles []byte
+
 // Templates do repositório de uma superintendência (falco init).
 //
 //go:embed all:templates/superintendencia

@@ -107,9 +107,11 @@ flowchart LR
   stack `solution`, e ela só consegue: criar/ler resource groups (custom role *Falco Solution Creator*), atribuir
   *Contributor* e *RBAC Administrator* às identidades das superintendências (condição ABAC) e gravar states
   `*/*/<env>/solution/*.tfstate`. Credencial federada só na `main` dos repos das superintendências, no workflow do Falco na tag.
-- O stack `solution` dá à identidade da superintendência *Contributor* e *RBAC Administrator* (condicionado às roles
-  de segredo do Key Vault) **só no RG da solution**. O nome do RG leva a superintendência (vem do nome do repo,
+- O stack `solution` dá à identidade da superintendência *Contributor* e *RBAC Administrator* (condicionado à allowlist
+  `config/roles.json`, usada pelos tipos `keyvault` e `roleassignment`) **só no RG da solution**. O nome do RG leva a superintendência (vem do nome do repo,
   não do JSON), então Crédito não consegue apontar para um RG de Financeiro.
+- Rede: subnets e zonas privadas existentes do catálogo `config/networks.json` (`rg-falco-network-<env>`); a
+  identidade da superintendência só tem *Falco Network Joiner* (join), nunca altera VNet/subnet.
 - State: cada identidade só lê/grava blobs sob `<sup>/` (ABAC). Chave SOPS: cada identidade e cada grupo de devs só
   usa a própria chave.
 - Risco residual aceito: a identidade de plataforma poderia atribuir *Contributor* em qualquer escopo às identidades

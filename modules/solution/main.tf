@@ -28,14 +28,14 @@ locals {
     managed_by       = "falco"
   })
 
-  # Roles built-in que a identidade da superintendência pode atribuir dentro do RG (usadas pelo módulo keyvault).
-  role_kv_secrets_officer = "b86a8fe4-44ce-4948-aee5-eccb2c155cd7"
-  role_kv_secrets_user    = "4633458b-17de-408a-b874-0445c86b69e6"
+  # Roles que a identidade da superintendência pode atribuir dentro do RG: allowlist do config/roles.json
+  # (keyvault, roleassignment). Ordenadas para a condição não mudar à toa.
+  allowed_roles = join(", ", sort(distinct(var.allowed_role_ids)))
   rbac_admin_condition = join("", [
     "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR ",
-    "(@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.role_kv_secrets_officer}, ${local.role_kv_secrets_user}})) AND ",
+    "(@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.allowed_roles}})) AND ",
     "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR ",
-    "(@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.role_kv_secrets_officer}, ${local.role_kv_secrets_user}}))",
+    "(@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.allowed_roles}}))",
   ])
 }
 
@@ -53,7 +53,7 @@ resource "azurerm_role_assignment" "contributor" {
   principal_type       = "ServicePrincipal"
 }
 
-# ...e só pode dar as roles de segredo do Key Vault (o próprio pipeline e os secret_readers).
+# ...e só pode dar as roles da allowlist (config/roles.json): Key Vault (pipeline e secret_readers) e roleassignment.
 resource "azurerm_role_assignment" "rbac_admin" {
   scope                = azurerm_resource_group.this.id
   role_definition_name = "Role Based Access Control Administrator"

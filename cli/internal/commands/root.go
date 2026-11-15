@@ -28,11 +28,14 @@ var newSopsRunner = func() sops.Runner { return sops.CLI{} }
 var ErrCancelled = wizard.ErrCancelled
 
 type app struct {
-	types   []catalog.ResourceType
-	sups    []catalog.Superintendencia
-	regions catalog.Regions
-	sops    sops.Runner
-	supFlag string
+	types    []catalog.ResourceType
+	sups     []catalog.Superintendencia
+	regions  catalog.Regions
+	networks catalog.Networks
+	domains  catalog.Domains
+	roles    catalog.Roles
+	sops     sops.Runner
+	supFlag  string
 }
 
 // repoCtx é o repositório da superintendência onde a CLI está rodando.
@@ -96,7 +99,20 @@ func NewRoot() (*cobra.Command, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &app{types: types, sups: sups, regions: regions, sops: newSopsRunner()}
+	networks, err := catalog.LoadNetworks(falco.Networks, regions)
+	if err != nil {
+		return nil, err
+	}
+	domains, err := catalog.LoadDomains(falco.Domains)
+	if err != nil {
+		return nil, err
+	}
+	roles, err := catalog.LoadRoles(falco.Roles)
+	if err != nil {
+		return nil, err
+	}
+	a := &app{types: types, sups: sups, regions: regions, networks: networks, domains: domains, roles: roles,
+		sops: newSopsRunner()}
 
 	root := &cobra.Command{
 		Use:   "falco",
@@ -131,6 +147,9 @@ func (a *app) runWizard(cmd *cobra.Command) error {
 		SupDisplay: rc.sup.DisplayName,
 		Types:      a.types,
 		Regions:    a.regions,
+		Networks:   a.networks,
+		Domains:    a.domains,
+		Roles:      a.roles,
 		Accessible: accessible(),
 	}
 	req, err := w.Run()
@@ -140,7 +159,19 @@ func (a *app) runWizard(cmd *cobra.Command) error {
 	return a.write(cmd, rc, req)
 }
 
+// validator monta o validador com os catálogos embutidos nesta versão.
+func (a *app) validator(rc repoCtx) *resource.Validator {
+	v := &resource.Validator{Root: rc.root, Types: a.types, Networks: &a.networks, Domains: a.domains, Roles: a.roles}
+	if rc.known {
+		v.Superintendencia = &rc.sup
+	}
+	return v
+}
+
 func (a *app) write(cmd *cobra.Command, rc repoCtx, req resource.Request) error {
+	if probs := a.validator(rc).RequestProblems(req); len(probs) > 0 {
+		return fmt.Errorf("parâmetros inválidos:\n  %s", strings.Join(probs, "\n  "))
+	}
 	files, err := resource.Plan(rc.root, req)
 	if err != nil {
 		return err

@@ -51,6 +51,11 @@ KEYS_KV="kv-falco-keys"
 PLATFORM_ID_PREFIX="id-falco-platform"          # id-falco-platform-<env>: cria os RGs das solutions
 PLATFORM_ROLE_NAME="Falco Solution Creator"     # custom role: criar/ler resource groups
 
+# Rede compartilhada (catálogo config/networks.json): o Falco só faz "join" nas subnets, nunca altera a VNet.
+NETWORK_RG_PREFIX="rg-falco-network"            # rg-falco-network-<env>: VNet de teste + zonas privatelink
+NETWORK_ROLE_NAME="Falco Network Joiner"        # custom role: usar subnets/zonas privadas existentes
+NETWORK_LOCK_NAME="falco-network-nodelete"      # CanNotDelete (ReadOnly impediria o join nas subnets)
+
 ROLE_CONTRIBUTOR="b24988ac-6180-42a0-ab88-20f7382dd24c"
 ROLE_RBAC_ADMIN="f58310d9-a9f6-439a-9e8d-f62e7b41a168"
 ROLE_KV_SECRETS_OFFICER="b86a8fe4-44ce-4948-aee5-eccb2c155cd7"

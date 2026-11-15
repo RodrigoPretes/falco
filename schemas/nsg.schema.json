@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "falco/nsg.schema.json",
+  "x-falco-order": 10,
+  "title": "Falco — Network Security Group",
+  "type": "object",
+  "required": [
+    "falco",
+    "parameters"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "falco": {
+      "type": "object",
+      "required": [
+        "resource",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resource": {
+          "const": "nsg"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "solution",
+        "environment",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "solution": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$"
+        },
+        "environment": {
+          "enum": [
+            "hml",
+            "prd"
+          ]
+        },
+        "name": {
+          "description": "Nome do NSG: 3-64 caracteres, letras, números e hífen.",
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9-]{1,62}[a-zA-Z0-9]$",
+          "x-falco-prompt": "Nome do NSG",
+          "x-falco-suggest": "nsg-{solution}-{environment}"
+        },
+        "location": {
+          "description": "Região do NSG (a mesma das VMs que vão usá-lo).",
+          "x-falco-kind": "region",
+          "enum": [
+            "brazilsouth",
+            "eastus2",
+            "eastus",
+            "centralus",
+            "southcentralus",
+            "westus2",
+            "westus3"
+          ]
+        },
+        "rules": {
+          "description": "Regras de segurança. Edite direto no JSON: {name, priority (100-4096, única por direção), direction, access, protocol, destination_port_ranges, source_address_prefixes?, destination_address_prefixes?, description?}. Sem regras = só as regras padrão do Azure.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "priority",
+              "direction",
+              "access",
+              "protocol",
+              "destination_port_ranges"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-_.]{0,78}[a-zA-Z0-9_]$"
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 4096
+              },
+              "direction": {
+                "enum": [
+                  "Inbound",
+                  "Outbound"
+                ]
+              },
+              "access": {
+                "enum": [
+                  "Allow",
+                  "Deny"
+                ]
+              },
+              "protocol": {
+                "enum": [
+                  "Tcp",
+                  "Udp",
+                  "Icmp",
+                  "*"
+                ]
+              },
+              "source_address_prefixes": {
+                "description": "CIDRs ou service tags (ex.: VirtualNetwork, AzureLoadBalancer). Padrão: VirtualNetwork.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              "destination_port_ranges": {
+                "description": "Portas ou faixas (ex.: 22, 8080-8090, *).",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(\\*|[0-9]{1,5}(-[0-9]{1,5})?)$"
+                },
+                "minItems": 1
+              },
+              "destination_address_prefixes": {
+                "description": "Padrão: VirtualNetwork.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 140
+              }
+            }
+          },
+          "default": []
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-falco-prompt": "Tags extras",
+          "description": "Tags extras (solution, environment, superintendencia e managed_by são automáticas)."
+        }
+      }
+    },
+    "sops": {
+      "type": "object"
+    }
+  },
+  "description": "Network Security Group com regras declaradas no JSON. Fica no RG da solution e é associado à NIC das VMs (campo nsg da vm); não é associado a subnets do catálogo."
+}

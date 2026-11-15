@@ -73,6 +73,7 @@ func (a *app) newCmd() *cobra.Command {
 					return err
 				}
 			}
+			resource.PruneInapplicable(t, values)
 			if missing := resource.MissingRequired(t, name, values); len(missing) > 0 {
 				return fmt.Errorf("faltam parâmetros obrigatórios: %s (use --set)", strings.Join(missing, ", "))
 			}

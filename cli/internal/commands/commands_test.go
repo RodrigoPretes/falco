@@ -222,7 +222,7 @@ func TestNewRegionAndValidation(t *testing.T) {
 		{"new", "keyvault", "--solution", "pix", "--env", "dev"},
 		{"new", "keyvault", "--solution", "pix", "--env", "hml", "--region", "japaneast"},
 		{"new", "keyvault", "--solution", "pix", "--env", "hml", "--name", "kv-outro", "--set", "secrets=DB_PASSWORD"},
-		{"new", "vm", "--solution", "pix", "--env", "hml"},
+		{"new", "naoexiste", "--solution", "pix", "--env", "hml"},
 	}
 	for _, c := range cases {
 		if out, err := run(t, c...); err == nil {
@@ -256,5 +256,63 @@ func TestInitCopiaMascoteEWorkflow(t *testing.T) {
 		if !strings.Contains(wf, want) {
 			t.Errorf("workflow sem %q:\n%s", want, wf)
 		}
+	}
+}
+
+func TestFluxoRoleAssignment(t *testing.T) {
+	dir := repoTemp(t, "credito")
+	// Identidade + NSG + role no NSG para a identidade.
+	if out, err := run(t, "new", "managedidentity", "--solution", "pix", "--env", "hml"); err != nil {
+		t.Fatal(err, out)
+	}
+	if out, err := run(t, "new", "nsg", "--solution", "pix", "--env", "hml"); err != nil {
+		t.Fatal(err, out)
+	}
+	if !strings.Contains(read(t, dir, "pix/hml/nsg/nsg-pix-hml.json"), `"rules": []`) {
+		t.Error("nsg deve nascer com rules vazio para o dev editar")
+	}
+	out, err := run(t, "new", "roleassignment", "--solution", "pix", "--env", "hml", "--name", "ra-app-nsg",
+		"--set", "target_type=nsg", "--set", "target_name=nsg-pix-hml", "--set", "role=Reader",
+		"--set", "managed_identity=id-pix-hml")
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	ra := read(t, dir, "pix/hml/roleassignment/ra-app-nsg.json")
+	for _, want := range []string{`"location": "brazilsouth"`, `"principal_type": "managedidentity"`, `"managed_identity": "id-pix-hml"`} {
+		if !strings.Contains(ra, want) {
+			t.Errorf("falta %s:\n%s", want, ra)
+		}
+	}
+	if out, err := run(t, "validate"); err != nil {
+		t.Errorf("validate: %v %s", err, out)
+	}
+
+	cases := map[string][]string{
+		"role fora da lista": {"--name", "ra-1", "--set", "role=Owner", "--set", "principal_type=object_id",
+			"--set", "principal_id=11111111-2222-3333-4444-555555555555"},
+		"role não permitida no escopo": {"--name", "ra-2", "--set", "target_type=nsg", "--set", "target_name=nsg-pix-hml",
+			"--set", "role=AcrPull", "--set", "managed_identity=id-pix-hml"},
+		"alvo inexistente": {"--name", "ra-3", "--set", "target_type=nsg", "--set", "target_name=nao-existe",
+			"--set", "role=Reader", "--set", "managed_identity=id-pix-hml"},
+		"identidade inexistente": {"--name", "ra-4", "--set", "role=Reader", "--set", "managed_identity=id-x"},
+	}
+	for name, extra := range cases {
+		args := append([]string{"new", "roleassignment", "--solution", "pix", "--env", "hml"}, extra...)
+		if out, err := run(t, args...); err == nil {
+			t.Errorf("%s: deveria falhar: %s", name, out)
+		}
+	}
+
+	// principal_type=object_id descarta o managed_identity do padrão (x-falco-when).
+	if out, err := run(t, "new", "roleassignment", "--solution", "pix", "--env", "hml", "--name", "ra-obj",
+		"--set", "role=Storage Blob Data Reader", "--set", "principal_type=object_id",
+		"--set", "principal_id=11111111-2222-3333-4444-555555555555"); err != nil {
+		t.Fatal(err, out)
+	}
+	if obj := read(t, dir, "pix/hml/roleassignment/ra-obj.json"); strings.Contains(obj, "managed_identity") {
+		t.Errorf("managed_identity não vale com object_id:\n%s", obj)
+	}
+	if out, err := run(t, "validate"); err != nil {
+		t.Errorf("validate: %v %s", err, out)
 	}
 }
