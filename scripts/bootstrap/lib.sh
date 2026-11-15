@@ -37,6 +37,9 @@ platform_unlock() {
 
 platform_lock() {
   local rg
+  # Religar os locks não pode ser interrompido por um segundo Ctrl+C (o 1º já disparou este trap de saída):
+  # sem isso, um RG da plataforma pode ficar destravado.
+  trap '' INT TERM
   for rg in $(platform_rgs); do
     az group show -n "$rg" -o none 2>/dev/null || continue
     az lock create -n "$FALCO_LOCK_NAME" -g "$rg" --lock-type ReadOnly \

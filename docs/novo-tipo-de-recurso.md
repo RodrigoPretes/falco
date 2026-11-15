@@ -228,13 +228,18 @@ locals {
 | Arquivo | Conteúdo | Quem mantém |
 |---|---|---|
 | `config/regions.json` | regiões oferecidas, padrão por ambiente, região do RG | Plataforma |
-| `config/networks.json` | `environments.<env>.subnets.<chave> = {id, region, purpose, label}` e `private_dns_zones.<zona> = id` | Plataforma (`bootstrap-platform.sh` gera a rede de teste; redes reais por PR com `FALCO_TEST_NETWORK=0`) |
+| `config/networks.json` | `environments.<env>.subnets.<chave> = {id, region, purpose, label}` e `private_dns_zones.<zona> = id` | Plataforma (rede de teste: `test-network.sh catalog`, IDs pelos nomes fixos; redes reais por PR) |
 | `config/domains.json` | domínios wildcard por ambiente (o 1º é o padrão) | Plataforma |
 | `config/roles.json` | allowlist de roles (`name`, `id`, `targets`) — também é a condição ABAC do RG | Plataforma + Segurança |
 
 Mudou um catálogo → release do Falco (CLI e pipeline embutem a versão da tag). Mudou `roles.json` → os RGs
 existentes só pegam a nova allowlist quando a solution é re-aplicada: o **PR de upgrade de versão** (que altera
 `.github/workflows/falco.yml` da superintendência) re-planeja e re-aplica todas as solutions automaticamente.
+
+Rede de **teste** (`scripts/bootstrap/test-network.sh`): tem custo fixo (zonas DNS privadas, ~US$ 4/mês por
+ambiente), então só fica no ar durante os testes — `up` cria VNet/subnets/zonas e dá a role às identidades,
+`down` apaga tudo (recusa se alguma subnet estiver em uso), `status` mostra o que existe e o custo. O catálogo não
+muda entre `down` e `up` (mesmos IDs); com a rede fora do ar, só o apply de recursos com rede privada falha.
 
 Rede: as identidades das superintendências recebem *Falco Network Joiner* no `rg-falco-network-<env>` (join em
 subnets e nas zonas privadas; sem escrita de registros DNS) pelo `onboard.sh <sup> identity`.

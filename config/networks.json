@@ -1,7 +1,93 @@
 {
   "_leia-me": "Catálogo de redes existentes (o Falco NÃO cria nem altera VNet/subnet). Gerado pelo scripts/bootstrap/bootstrap-platform.sh para a rede de teste; redes reais entram aqui por PR na Plataforma. O JSON da superintendência guarda só a chave da subnet; o ID vem daqui. purpose: appservice | postgresql | mysql | privateendpoint | vm. A região do recurso precisa ser a da subnet.",
   "environments": {
-    "hml": { "subnets": {}, "private_dns_zones": {} },
-    "prd": { "subnets": {}, "private_dns_zones": {} }
+    "hml": {
+      "subnets": {
+        "falco-teste-appservice": {
+          "id": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/virtualNetworks/vnet-falco-hml/subnets/snet-appservice",
+          "region": "eastus2",
+          "purpose": "appservice",
+          "label": "VNet de teste do Falco (vnet-falco-hml/snet-appservice)"
+        },
+        "falco-teste-postgresql": {
+          "id": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/virtualNetworks/vnet-falco-hml/subnets/snet-postgresql",
+          "region": "eastus2",
+          "purpose": "postgresql",
+          "label": "VNet de teste do Falco (vnet-falco-hml/snet-postgresql)"
+        },
+        "falco-teste-mysql": {
+          "id": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/virtualNetworks/vnet-falco-hml/subnets/snet-mysql",
+          "region": "eastus2",
+          "purpose": "mysql",
+          "label": "VNet de teste do Falco (vnet-falco-hml/snet-mysql)"
+        },
+        "falco-teste-privateendpoint": {
+          "id": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/virtualNetworks/vnet-falco-hml/subnets/snet-privateendpoints",
+          "region": "eastus2",
+          "purpose": "privateendpoint",
+          "label": "VNet de teste do Falco (vnet-falco-hml/snet-privateendpoints)"
+        },
+        "falco-teste-vm": {
+          "id": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/virtualNetworks/vnet-falco-hml/subnets/snet-vm",
+          "region": "eastus2",
+          "purpose": "vm",
+          "label": "VNet de teste do Falco (vnet-falco-hml/snet-vm)"
+        }
+      },
+      "private_dns_zones": {
+        "privatelink.postgres.database.azure.com": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com",
+        "privatelink.mysql.database.azure.com": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/privateDnsZones/privatelink.mysql.database.azure.com",
+        "privatelink.blob.core.windows.net": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net",
+        "privatelink.queue.core.windows.net": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/privateDnsZones/privatelink.queue.core.windows.net",
+        "privatelink.file.core.windows.net": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/privateDnsZones/privatelink.file.core.windows.net",
+        "privatelink.servicebus.windows.net": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/privateDnsZones/privatelink.servicebus.windows.net",
+        "privatelink.azurecr.io": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/privateDnsZones/privatelink.azurecr.io",
+        "privatelink.vaultcore.azure.net": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-hml/providers/Microsoft.Network/privateDnsZones/privatelink.vaultcore.azure.net"
+      }
+    },
+    "prd": {
+      "subnets": {
+        "falco-teste-appservice": {
+          "id": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/virtualNetworks/vnet-falco-prd/subnets/snet-appservice",
+          "region": "brazilsouth",
+          "purpose": "appservice",
+          "label": "VNet de teste do Falco (vnet-falco-prd/snet-appservice)"
+        },
+        "falco-teste-postgresql": {
+          "id": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/virtualNetworks/vnet-falco-prd/subnets/snet-postgresql",
+          "region": "brazilsouth",
+          "purpose": "postgresql",
+          "label": "VNet de teste do Falco (vnet-falco-prd/snet-postgresql)"
+        },
+        "falco-teste-mysql": {
+          "id": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/virtualNetworks/vnet-falco-prd/subnets/snet-mysql",
+          "region": "brazilsouth",
+          "purpose": "mysql",
+          "label": "VNet de teste do Falco (vnet-falco-prd/snet-mysql)"
+        },
+        "falco-teste-privateendpoint": {
+          "id": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/virtualNetworks/vnet-falco-prd/subnets/snet-privateendpoints",
+          "region": "brazilsouth",
+          "purpose": "privateendpoint",
+          "label": "VNet de teste do Falco (vnet-falco-prd/snet-privateendpoints)"
+        },
+        "falco-teste-vm": {
+          "id": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/virtualNetworks/vnet-falco-prd/subnets/snet-vm",
+          "region": "brazilsouth",
+          "purpose": "vm",
+          "label": "VNet de teste do Falco (vnet-falco-prd/snet-vm)"
+        }
+      },
+      "private_dns_zones": {
+        "privatelink.postgres.database.azure.com": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com",
+        "privatelink.mysql.database.azure.com": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/privateDnsZones/privatelink.mysql.database.azure.com",
+        "privatelink.blob.core.windows.net": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net",
+        "privatelink.queue.core.windows.net": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/privateDnsZones/privatelink.queue.core.windows.net",
+        "privatelink.file.core.windows.net": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/privateDnsZones/privatelink.file.core.windows.net",
+        "privatelink.servicebus.windows.net": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/privateDnsZones/privatelink.servicebus.windows.net",
+        "privatelink.azurecr.io": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/privateDnsZones/privatelink.azurecr.io",
+        "privatelink.vaultcore.azure.net": "/subscriptions/03344992-231b-4c12-bcf0-51d7f8e0e340/resourceGroups/rg-falco-network-prd/providers/Microsoft.Network/privateDnsZones/privatelink.vaultcore.azure.net"
+      }
+    }
   }
 }
