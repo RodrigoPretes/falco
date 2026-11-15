@@ -94,6 +94,14 @@ A fonte da verdade são os `schemas/<tipo>.schema.json`: um tipo novo aparece na
 | `x-falco-suggest` | sugestão de valor, ex.: `kv-{superintendencia}-{solution}-{environment}` (encurtada até casar com o pattern) |
 | `x-falco-kind: region` | preenchido pelo passo "Região" (o `enum` precisa bater com `config/regions.json` — teste da CLI confere) |
 | `x-falco-kind: secrets` | nunca perguntado: vira o `<recurso>.secrets.json` |
+| `x-falco-kind: subnet` + `x-falco-subnet-purpose` | lista as subnets de `config/networks.json` do ambiente, do propósito e da região escolhida |
+| `x-falco-kind: domain` | lista os domínios de `config/domains.json` do ambiente |
+| `x-falco-kind: ref` + `x-falco-ref` / `x-falco-ref-from` | lista os recursos daquele tipo já declarados na solution/ambiente |
+| `x-falco-kind: role` | lista as roles de `config/roles.json` permitidas no escopo escolhido |
+| `x-falco-when` | só pergunta se outros campos tiverem os valores indicados |
+| `type: array` de objetos | não perguntado: grava o `default` e o dev edita o JSON |
+
+Referência completa (e como criar um tipo): [`docs/novo-tipo-de-recurso.md`](../docs/novo-tipo-de-recurso.md).
 
 `solution`, `environment`, a região e `name` são preenchidos pelo contexto (pasta, ambiente, região e nome escolhidos).
 

@@ -76,6 +76,11 @@ const (
 	KindStringList Kind = "string-list" // array de strings
 	KindStringMap  Kind = "string-map"  // objeto com valores string (ex.: tags)
 	KindRegion     Kind = "region"      // região do recurso (x-falco-kind: region): vem do passo "Região" da CLI
+	KindSubnet     Kind = "subnet"      // chave de config/networks.json (x-falco-kind: subnet + x-falco-subnet-purpose)
+	KindDomain     Kind = "domain"      // domínio wildcard de config/domains.json (x-falco-kind: domain)
+	KindRef        Kind = "ref"         // nome de outro recurso da mesma solution/ambiente (x-falco-kind: ref)
+	KindRole       Kind = "role"        // role de config/roles.json (x-falco-kind: role; enum igual ao config)
+	KindObjectList Kind = "object-list" // array de objetos (ex.: regras de NSG): não é perguntado, o dev edita o JSON
 )
 
 // Campos preenchidos pela CLI a partir do contexto (não são perguntados).
@@ -99,7 +104,38 @@ type Field struct {
 	KeyPattern  string // para secrets / string-map (propertyNames.pattern)
 	Suggest     string // x-falco-suggest, ex.: kv-{superintendencia}-{solution}-{environment}
 	Ask         bool   // x-falco-ask: pergunta mesmo sendo opcional (por padrão só os obrigatórios são perguntados)
+
+	SubnetPurpose string              // x-falco-subnet-purpose (KindSubnet)
+	Ref           string              // x-falco-ref: tipo referenciado (KindRef)
+	RefFrom       string              // x-falco-ref-from: campo que diz o tipo referenciado (KindRef dinâmico)
+	RefLookup     bool                // x-falco-ref-lookup: o Terraform lê o recurso no plan → precisa já existir na main
+	When          map[string][]string // x-falco-when: só pergunta se os campos citados tiverem um dos valores
 }
+
+// RefType devolve o tipo referenciado por um campo ref, olhando os valores já preenchidos (x-falco-ref-from).
+func (f Field) RefType(values map[string]any) string {
+	if f.Ref != "" {
+		return f.Ref
+	}
+	if v, ok := values[f.RefFrom]; ok {
+		return fmt.Sprint(v)
+	}
+	return ""
+}
+
+// Applies diz se o campo vale para os valores já preenchidos (x-falco-when).
+func (f Field) Applies(values map[string]any) bool {
+	for field, accepted := range f.When {
+		v, ok := values[field]
+		if !ok || !containsString(accepted, fmt.Sprint(v)) {
+			return false
+		}
+	}
+	return true
+}
+
+// DefaultOrder é a camada de um tipo sem x-falco-order.
+const DefaultOrder = 50
 
 // IsContext diz se o campo é preenchido pelo contexto (solution/environment/região).
 func (f Field) IsContext() bool {
@@ -109,7 +145,7 @@ func (f Field) IsContext() bool {
 // Asked diz se a CLI pergunta o campo no modo interativo: obrigatórios e x-falco-ask (fora os de contexto e o nome).
 // Os demais são gravados com o default do schema e o dev edita no arquivo se quiser.
 func (f Field) Asked() bool {
-	return !f.IsContext() && f.Name != FieldName && (f.Required || f.Ask)
+	return !f.IsContext() && f.Name != FieldName && f.Kind != KindObjectList && (f.Required || f.Ask)
 }
 
 // SecretsField devolve o campo de segredos do tipo (x-falco-kind: secrets), se houver.
@@ -128,6 +164,7 @@ type ResourceType struct {
 	Title         string
 	Description   string
 	SchemaVersion int
+	Order         int     // x-falco-order: camada de processamento na pipeline (solution 0 … roleassignment 90)
 	Fields        []Field // na ordem do schema
 	Schema        []byte  // schema bruto (validação)
 }
@@ -195,6 +232,12 @@ func FindType(all []ResourceType, name string) (ResourceType, bool) {
 }
 
 type jsonSchema struct {
+	Order       *int                       `json:"x-falco-order"`
+	SubnetUse   string                     `json:"x-falco-subnet-purpose"`
+	Ref         string                     `json:"x-falco-ref"`
+	RefFrom     string                     `json:"x-falco-ref-from"`
+	RefLookup   bool                       `json:"x-falco-ref-lookup"`
+	When        map[string]json.RawMessage `json:"x-falco-when"`
 	Title       string                     `json:"title"`
 	Description string                     `json:"description"`
 	Type        string                     `json:"type"`
@@ -218,7 +261,10 @@ func ParseType(name string, raw []byte) (ResourceType, error) {
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return ResourceType{}, err
 	}
-	t := ResourceType{Name: name, Title: root.Title, Description: root.Description, Schema: raw, SchemaVersion: 1}
+	t := ResourceType{Name: name, Title: root.Title, Description: root.Description, Schema: raw, SchemaVersion: 1, Order: DefaultOrder}
+	if root.Order != nil {
+		t.Order = *root.Order
+	}
 
 	if fRaw, ok := root.Properties["falco"]; ok {
 		var falco jsonSchema
@@ -265,6 +311,26 @@ func ParseType(name string, raw []byte) (ResourceType, error) {
 			Pattern:     p.Pattern,
 			Suggest:     p.Suggest,
 			Ask:         p.FalcoAsk,
+
+			SubnetPurpose: p.SubnetUse,
+			Ref:           p.Ref,
+			RefFrom:       p.RefFrom,
+			RefLookup:     p.RefLookup,
+		}
+		if len(p.When) > 0 {
+			f.When = map[string][]string{}
+			for k, v := range p.When {
+				var one string
+				var many []string
+				switch {
+				case json.Unmarshal(v, &one) == nil:
+					f.When[k] = []string{one}
+				case json.Unmarshal(v, &many) == nil:
+					f.When[k] = many
+				default:
+					return t, fmt.Errorf("parameters.%s: x-falco-when.%s deve ser texto ou lista", key, k)
+				}
+			}
 		}
 		if f.Default == nil && p.Const != nil {
 			f.Default = p.Const
@@ -273,6 +339,23 @@ func ParseType(name string, raw []byte) (ResourceType, error) {
 			f.Prompt = key
 		}
 		switch {
+		case p.FalcoKind == "subnet":
+			f.Kind = KindSubnet
+			if !containsString(SubnetPurposes, p.SubnetUse) {
+				return t, fmt.Errorf("parameters.%s: x-falco-subnet-purpose %q inválido (%v)", key, p.SubnetUse, SubnetPurposes)
+			}
+		case p.FalcoKind == "domain":
+			f.Kind = KindDomain
+		case p.FalcoKind == "ref":
+			f.Kind = KindRef
+			if (p.Ref == "") == (p.RefFrom == "") {
+				return t, fmt.Errorf("parameters.%s: ref precisa de x-falco-ref OU x-falco-ref-from", key)
+			}
+		case p.FalcoKind == "role":
+			f.Kind = KindRole
+			for _, e := range p.Enum {
+				f.Enum = append(f.Enum, fmt.Sprint(e))
+			}
 		case p.FalcoKind == "region":
 			f.Kind = KindRegion
 			for _, e := range p.Enum {
@@ -292,6 +375,8 @@ func ParseType(name string, raw []byte) (ResourceType, error) {
 			f.Kind = KindBoolean
 		case p.Type == "integer":
 			f.Kind = KindInteger
+		case p.Type == "array" && p.Items != nil && p.Items.Type == "object":
+			f.Kind = KindObjectList
 		case p.Type == "array":
 			f.Kind = KindStringList
 			if p.Items != nil {

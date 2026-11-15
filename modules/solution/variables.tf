@@ -33,3 +33,12 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "allowed_role_ids" {
+  description = "GUIDs das roles que a identidade da superintendência pode atribuir no RG (config/roles.json)."
+  type        = list(string)
+  validation {
+    condition     = length(var.allowed_role_ids) > 0 && alltrue([for id in var.allowed_role_ids : can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", id))])
+    error_message = "allowed_role_ids precisa de GUIDs válidos."
+  }
+}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -33,6 +34,9 @@ type Validator struct {
 	Root             string // raiz do repositório da superintendência
 	Superintendencia *catalog.Superintendencia
 	Types            []catalog.ResourceType
+	Networks         *catalog.Networks // nil = não confere subnets
+	Domains          catalog.Domains   // nil = não confere domínios
+	Roles            catalog.Roles     // nil = não confere roles
 	compiled         map[string]*jsonschema.Schema
 }
 
@@ -151,6 +155,10 @@ func (v *Validator) ValidateFile(rel string) []Problem {
 		}
 	}
 
+	for _, msg := range v.catalogProblems(t, solution, env, params) {
+		fail("%s", msg)
+	}
+
 	secrets, _ := params["secrets"].(map[string]any)
 	if len(secrets) == 0 {
 		return probs
@@ -260,4 +268,79 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// catalogProblems confere os campos que apontam para catálogos do Falco ou para outros recursos do repo
+// (mesmas regras do falco-run.sh validate).
+func (v *Validator) catalogProblems(t catalog.ResourceType, solution, env string, params map[string]any) []string {
+	var out []string
+	for _, f := range t.Fields {
+		raw, ok := params[f.Name]
+		if !ok || raw == nil {
+			continue
+		}
+		val := fmt.Sprint(raw)
+		switch f.Kind {
+		case catalog.KindSubnet:
+			if v.Networks == nil {
+				continue
+			}
+			sn, ok := v.Networks.Subnet(env, val)
+			switch {
+			case !ok:
+				out = append(out, fmt.Sprintf("%s: subnet '%s' não existe no catálogo de %s (config/networks.json)", f.Name, val, env))
+			case sn.Purpose != f.SubnetPurpose:
+				out = append(out, fmt.Sprintf("%s: subnet '%s' é de %s, este campo precisa de uma subnet de %s", f.Name, val, sn.Purpose, f.SubnetPurpose))
+			case params["location"] != nil && fmt.Sprint(params["location"]) != sn.Region:
+				out = append(out, fmt.Sprintf("%s: subnet '%s' fica em %s, mas o recurso está em %v (use a mesma região)", f.Name, val, sn.Region, params["location"]))
+			}
+		case catalog.KindDomain:
+			if v.Domains != nil && !v.Domains.Has(env, val) {
+				out = append(out, fmt.Sprintf("%s: domínio '%s' não está em config/domains.json para %s (%s)", f.Name, val, env, strings.Join(v.Domains[env], ", ")))
+			}
+		case catalog.KindRef:
+			refType := f.RefType(params)
+			if refType == "resourcegroup" {
+				continue
+			}
+			if _, ok := catalog.FindType(v.Types, refType); !ok {
+				out = append(out, fmt.Sprintf("%s: tipo de recurso '%s' não existe", f.Name, refType))
+				continue
+			}
+			ref := FilePath(Context{Solution: solution, Environment: env}, refType, val)
+			if _, err := os.Stat(filepath.Join(v.Root, ref)); err != nil {
+				out = append(out, fmt.Sprintf("%s: '%s' não existe (falta %s; crie o %s antes)", f.Name, val, ref, refType))
+			}
+		case catalog.KindRole:
+			if v.Roles == nil {
+				continue
+			}
+			role, ok := v.Roles.Find(val)
+			if !ok {
+				out = append(out, fmt.Sprintf("%s: role '%s' fora da lista permitida (config/roles.json)", f.Name, val))
+				continue
+			}
+			if target, ok := params["target_type"]; ok {
+				if !slices.Contains(role.Targets, fmt.Sprint(target)) {
+					out = append(out, fmt.Sprintf("%s: '%s' não pode ser atribuída em %v (aceita: %s)", f.Name, val, target, strings.Join(role.Targets, ", ")))
+				}
+			}
+		}
+	}
+	return out
+}
+
+// RequestProblems confere um pedido da CLI (antes de gravar) contra os catálogos e os recursos do repo.
+func (v *Validator) RequestProblems(req Request) []string {
+	params := map[string]any{}
+	built := Build(req.Type, req.Ctx, req.Name, req.Values)
+	for _, kv := range built {
+		if kv.Key != "parameters" {
+			continue
+		}
+		for _, p := range kv.Value.(OrderedMap) {
+			params[p.Key] = p.Value
+		}
+	}
+	return v.catalogProblems(req.Type, req.Ctx.Solution, req.Ctx.Environment, params)
 }

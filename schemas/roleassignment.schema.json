@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "falco/roleassignment.schema.json",
+  "x-falco-order": 90,
+  "title": "Falco — Role assignment",
+  "type": "object",
+  "required": [
+    "falco",
+    "parameters"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "falco": {
+      "type": "object",
+      "required": [
+        "resource",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resource": {
+          "const": "roleassignment"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "solution",
+        "environment",
+        "name",
+        "role",
+        "target_type",
+        "principal_type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "solution": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$"
+        },
+        "environment": {
+          "enum": [
+            "hml",
+            "prd"
+          ]
+        },
+        "name": {
+          "description": "Identificador desta atribuição (nome do arquivo): 3-64 caracteres, letras, números e hífen. Ex.: ra-app-kv-leitura.",
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9-]{1,62}[a-zA-Z0-9]$",
+          "x-falco-prompt": "Nome da atribuição",
+          "x-falco-suggest": "ra-{solution}-{environment}"
+        },
+        "location": {
+          "description": "Role assignment não tem região: fica sempre registrado no Brasil (como o resource group).",
+          "const": "brazilsouth",
+          "default": "brazilsouth"
+        },
+        "target_type": {
+          "description": "Onde a role vale: o resource group inteiro da solution ou um recurso dele.",
+          "x-falco-prompt": "Escopo da role",
+          "enum": [
+            "resourcegroup",
+            "keyvault",
+            "managedidentity",
+            "nsg"
+          ],
+          "default": "resourcegroup"
+        },
+        "target_name": {
+          "description": "Nome do recurso (JSON existente na mesma solution/ambiente).",
+          "x-falco-prompt": "Recurso",
+          "x-falco-kind": "ref",
+          "x-falco-ref-from": "target_type",
+          "x-falco-ask": true,
+          "x-falco-when": {
+            "target_type": [
+              "keyvault",
+              "managedidentity",
+              "nsg"
+            ]
+          },
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+$"
+        },
+        "role": {
+          "description": "Role da lista permitida (config/roles.json).",
+          "x-falco-prompt": "Role",
+          "x-falco-kind": "role",
+          "enum": [
+            "Key Vault Secrets User",
+            "Key Vault Secrets Officer",
+            "Key Vault Crypto User",
+            "Storage Blob Data Reader",
+            "Storage Blob Data Contributor",
+            "Storage Queue Data Reader",
+            "Storage Queue Data Contributor",
+            "Storage Queue Data Message Sender",
+            "Storage Queue Data Message Processor",
+            "Azure Service Bus Data Sender",
+            "Azure Service Bus Data Receiver",
+            "AcrPull",
+            "AcrPush",
+            "Managed Identity Operator",
+            "Virtual Machine User Login",
+            "Virtual Machine Administrator Login",
+            "Monitoring Metrics Publisher",
+            "Reader"
+          ]
+        },
+        "principal_type": {
+          "description": "Quem recebe a role: uma managed identity desta solution ou um object ID (app, grupo, usuário).",
+          "x-falco-prompt": "Quem recebe a role",
+          "enum": [
+            "managedidentity",
+            "object_id"
+          ],
+          "default": "managedidentity"
+        },
+        "managed_identity": {
+          "description": "Managed identity desta solution/ambiente. Precisa já existir na main (o plan lê o principal ID): crie a identidade num PR antes.",
+          "x-falco-prompt": "Managed identity",
+          "x-falco-kind": "ref",
+          "x-falco-ref": "managedidentity",
+          "x-falco-ref-lookup": true,
+          "x-falco-ask": true,
+          "x-falco-when": {
+            "principal_type": "managedidentity"
+          },
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+$"
+        },
+        "principal_id": {
+          "description": "Object ID de quem recebe a role.",
+          "x-falco-prompt": "Object ID",
+          "x-falco-ask": true,
+          "x-falco-when": {
+            "principal_type": "object_id"
+          },
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        },
+        "description": {
+          "description": "Por que esta permissão existe (aparece no Azure).",
+          "x-falco-prompt": "Justificativa",
+          "x-falco-ask": true,
+          "type": "string",
+          "maxLength": 200
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-falco-prompt": "Tags extras",
+          "description": "Tags extras (solution, environment, superintendencia e managed_by são automáticas)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "principal_type": {
+                "const": "managedidentity"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "managed_identity"
+            ],
+            "not": {
+              "required": [
+                "principal_id"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "principal_type": {
+                "const": "object_id"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "principal_id"
+            ],
+            "not": {
+              "required": [
+                "managed_identity"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target_type": {
+                "const": "resourcegroup"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "target_name"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "target_name"
+            ]
+          }
+        }
+      ]
+    },
+    "sops": {
+      "type": "object"
+    }
+  },
+  "description": "Atribui uma role da lista permitida (config/roles.json) a uma managed identity da solution ou a um object ID, no resource group da solution ou num recurso dele. Mudança de permissão: revisão de Segurança."
+}

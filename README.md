@@ -9,8 +9,10 @@ As superintendências (Financeiro, Crédito, Estratégia) declaram recursos em J
 - Arquitetura: [`docs/arquitetura.md`](docs/arquitetura.md)
 - Setup (GitHub + Azure): [`docs/setup-github.md`](docs/setup-github.md)
 - CLI: [`cli/README.md`](cli/README.md)
+- **Tipos de recurso — padrão de criação e catálogo**: [`docs/novo-tipo-de-recurso.md`](docs/novo-tipo-de-recurso.md)
 
-Recursos disponíveis: `solution` (resource group `rg-<superintendencia>-<solution>-<env>`), `keyvault`.
+Recursos disponíveis: `solution` (resource group `rg-<superintendencia>-<solution>-<env>`), `keyvault`,
+`managedidentity`, `nsg`, `roleassignment`.
 
-Para criar um tipo novo: `modules/<tipo>`, `stacks/<tipo>` e `schemas/<tipo>.schema.json` (com as anotações
-`x-falco-*` para a CLI perguntar direito).
+Para criar um tipo novo siga o checklist de [`docs/novo-tipo-de-recurso.md`](docs/novo-tipo-de-recurso.md)
+(`modules/<tipo>`, `stacks/<tipo>`, `schemas/<tipo>.schema.json` com as anotações `x-falco-*`).

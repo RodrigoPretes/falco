@@ -28,6 +28,9 @@ type Wizard struct {
 	SupDisplay string // nome de exibição (Crédito)
 	Types      []catalog.ResourceType
 	Regions    catalog.Regions
+	Networks   catalog.Networks
+	Domains    catalog.Domains
+	Roles      catalog.Roles
 	Accessible bool // modo texto puro (leitores de tela, terminais sem suporte, testes)
 }
 
@@ -203,10 +206,14 @@ func (w *Wizard) Run() (resource.Request, error) {
 	// 6. Só os campos obrigatórios (ou x-falco-ask); o resto vai com o default do schema e é editável no arquivo.
 	req.Values = resource.Defaults(req.Type)
 	for _, f := range req.Type.Fields {
+		if !f.Applies(req.Values) {
+			delete(req.Values, f.Name)
+			continue
+		}
 		if !f.Asked() {
 			continue
 		}
-		v, err := w.askField(f)
+		v, err := w.askField(f, req)
 		if err != nil {
 			return req, err
 		}
@@ -244,10 +251,95 @@ func (w *Wizard) Run() (resource.Request, error) {
 	return req, nil
 }
 
-func (w *Wizard) askField(f catalog.Field) (any, error) {
+// optionalOpts começa a lista de opções com "(não definir)" quando o campo é opcional.
+func optionalOpts(f catalog.Field) []huh.Option[string] {
+	if f.Required {
+		return []huh.Option[string]{}
+	}
+	return []huh.Option[string]{huh.NewOption("(não definir)", "")}
+}
+
+// pick pergunta uma opção de catálogo; vazio = não definir (só em campo opcional).
+func (w *Wizard) pick(f catalog.Field, opts []huh.Option[string], desc string) (any, error) {
+	value, err := w.selectOne(f.Prompt, desc, opts, "")
+	if err != nil || value == "" {
+		return nil, err
+	}
+	return value, nil
+}
+
+func (w *Wizard) askField(f catalog.Field, req resource.Request) (any, error) {
 	title := f.Prompt
 	if !f.Required {
 		title += " (opcional)"
+	}
+	env := req.Ctx.Environment
+	switch f.Kind {
+	case catalog.KindSubnet:
+		subnets := w.Networks.SubnetsFor(env, f.SubnetPurpose, req.Ctx.Region)
+		if len(subnets) == 0 {
+			if !f.Required {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("não há subnet de %s em %s/%s no catálogo do Falco (config/networks.json): "+
+				"escolha outra região ou peça a subnet à Plataforma", f.SubnetPurpose, env, req.Ctx.Region)
+		}
+		opts := optionalOpts(f)
+		for _, s := range subnets {
+			label := s.Key
+			if s.Label != "" {
+				label += " — " + s.Label
+			}
+			opts = append(opts, huh.NewOption(label, s.Key))
+		}
+		return w.pick(f, opts, f.Description)
+
+	case catalog.KindDomain:
+		opts := optionalOpts(f)
+		for i, d := range w.Domains[env] {
+			label := d
+			if i == 0 {
+				label += " (padrão)"
+			}
+			opts = append(opts, huh.NewOption(label, d))
+		}
+		if len(opts) == 0 {
+			return nil, fmt.Errorf("não há domínio configurado para %s (config/domains.json)", env)
+		}
+		return w.pick(f, opts, f.Description)
+
+	case catalog.KindRef:
+		refType := f.RefType(req.Values)
+		if refType == "resourcegroup" || refType == "" {
+			return nil, nil
+		}
+		names, err := resource.ExistingNames(w.Root, req.Ctx, refType)
+		if err != nil {
+			return nil, err
+		}
+		if len(names) == 0 {
+			if !f.Required {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("não existe nenhum %s em %s/%s: crie o %s antes (falco new %s)",
+				refType, req.Ctx.Solution, env, refType, refType)
+		}
+		opts := optionalOpts(f)
+		for _, n := range names {
+			opts = append(opts, huh.NewOption(n, n))
+		}
+		return w.pick(f, opts, f.Description)
+
+	case catalog.KindRole:
+		opts := optionalOpts(f)
+		target := fmt.Sprint(req.Values["target_type"])
+		for _, r := range w.Roles {
+			if _, hasTarget := req.Values["target_type"]; hasTarget && !containsStr(r.Targets, target) {
+				continue
+			}
+			opts = append(opts, huh.NewOption(r.Name, r.Name))
+		}
+		return w.pick(f, opts, f.Description)
 	}
 	switch f.Kind {
 	case catalog.KindEnum:
@@ -302,4 +394,13 @@ func (w *Wizard) askField(f catalog.Field) (any, error) {
 		}
 		return resource.ParseValue(f, text)
 	}
+}
+
+func containsStr(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

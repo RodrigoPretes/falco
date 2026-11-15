@@ -33,14 +33,17 @@ Terraform · Azure · GitHub (repos privados) · GitHub Actions · SOPS (chave n
 
 ## Decisões técnicas
 - **Um state por JSON**: `<sup>/<solution>/<ambiente>/<tipo>/<nome>.tfstate`, storage separado por ambiente.
-- **Tipos de recurso** = diretórios em `stacks/` + `schemas/<tipo>.schema.json`. `solution` é processado primeiro (cria `rg-<sup>-<solution>-<ambiente>`); os outros em ordem alfabética.
+- **Tipos de recurso** = diretórios em `stacks/` + `schemas/<tipo>.schema.json`. Padrão de criação e catálogo: `docs/novo-tipo-de-recurso.md`. Ordem de processamento por `x-falco-order` no schema (solution 0 → base 10 → compute/dados 20 → roleassignment 90; empate alfabético). Disponíveis: `solution`, `keyvault`, `managedidentity`, `nsg`, `roleassignment` (fase 1 de 4, decidido em 2026-11-15; próximas: storage/servicebus/containerregistry → appserviceplan/webapp/functionapp → postgresql/mysql/vm).
+- **Catálogos** (decidido em 2026-11-15): `config/networks.json` (subnets/zonas privadas EXISTENTES por ambiente, chave + propósito + região; o JSON guarda só a chave), `config/domains.json` (wildcards por ambiente; webapp guarda só o prefixo — DNS/certificado ficam para depois), `config/roles.json` (allowlist de roles = condição ABAC do RG). Rede de teste `rg-falco-network-<env>`/`vnet-falco-<env>` criada pelo bootstrap; identidades recebem só *Falco Network Joiner* (join em subnets e zonas privadas, sem escrita de registro DNS: zonas são compartilhadas). Validar no 1º private endpoint (fase 2) que o zone group funciona só com join. PaaS em rede privada (VNet injection/private endpoint). NSG associado à NIC da VM, nunca à subnet.
+- **Referências entre recursos** (`x-falco-kind: ref`): por convenção de nome no RG, sem remote state. Campo com `x-falco-ref-lookup` (data source no plan, ex.: managed identity do roleassignment) exige o recurso já na main → PR separado (validate reprova no mesmo PR).
+- **Role assignments**: só pelo tipo `roleassignment` (e `secret_readers` do keyvault); `location` fixo brazilsouth. PR de upgrade do Falco (muda `.github/workflows/falco.yml`) re-planeja/re-aplica todas as solutions do ambiente, para o RG pegar a allowlist nova.
 - **Stacks** (`stacks/<tipo>`) são root modules finos que chamam `modules/<tipo>`. Variáveis = chaves de `parameters` do JSON. `superintendencia` vem da pipeline (`TF_VAR_superintendencia`); o stack `solution` também recebe `TF_VAR_superintendencia_principal_id`. Providers com `resource_provider_registrations = "none"`.
 - **Diff**: PR → `HEAD^1..HEAD` (merge commit); push na main → `github.event.before..HEAD`; `falco apply` → `merge-base(origin/main, head do PR)..head`. Checkout com `fetch-depth: 0`.
 - **`falco apply`**: evento `issue_comment` (roda o workflow da main da superintendência); OIDC sai com `sub` da main → usa a credencial `main-<versão>` (sem credencial nova). Um job com `concurrency: falco-<repo>-apply`, compartilhada com os applies de push. Aprovação de PRD **provisória**: *Approve* no commit atual de alguém em `approvers.prd`, ou o próprio aprovador comentando. Próxima etapa: aprovadores por tipo de recurso/área (ex.: keyvault → Segurança, storage → Infra) como review obrigatório do PR, em config do Falco.
 - **Mensagens no PR**: `falco-run.sh` grava resultados em JSON Lines (`FALCO_RESULTS`); `report.sh` + `report.jq` renderizam (teste: `scripts/gh/report_test.sh`). Mascote: `.github/falco.png` do repo da superintendência (o do Falco é privado para os devs), vindo de `templates/superintendencia/` via `falco init`.
 - **Remover JSON não destrói**: a validação reprova. Destroy será um fluxo explícito (a definir).
 - **Auth**: managed identity por superintendência/ambiente (`id-falco-<sup>-<env>`, em `rg-falco-core`), OIDC do GitHub. O `sub` do token do repo inclui `job_workflow_ref` e a credencial federada exige o workflow do Falco na tag → só o pipeline oficial obtém credencial (equivalente ao *Required template*).
-- **Isolamento entre superintendências (resolvido em 2026-11-09)**: identidade da superintendência só tem *Reader* na subscription. O apply do stack `solution` roda com `id-falco-platform-<env>` (custom role *Falco Solution Creator* = criar RG; RBAC Admin com ABAC: só Contributor/RBAC Admin para os principals das superintendências; blobs `*/*/<env>/solution/*.tfstate`), que dá à identidade da superintendência Contributor + RBAC Admin (condicionado às roles de segredo do KV) **só no RG**. O `falco-run.sh` troca `ARM_CLIENT_ID` (mesmo token OIDC). Detalhes em `docs/arquitetura.md`.
+- **Isolamento entre superintendências (resolvido em 2026-11-09)**: identidade da superintendência só tem *Reader* na subscription. O apply do stack `solution` roda com `id-falco-platform-<env>` (custom role *Falco Solution Creator* = criar RG; RBAC Admin com ABAC: só Contributor/RBAC Admin para os principals das superintendências; blobs `*/*/<env>/solution/*.tfstate`), que dá à identidade da superintendência Contributor + RBAC Admin (condicionado à allowlist `config/roles.json`) **só no RG**. O `falco-run.sh` troca `ARM_CLIENT_ID` (mesmo token OIDC). Detalhes em `docs/arquitetura.md`.
 - **Superintendência** = nome do repo (não é input). Só vale com `config/superintendencias/<sup>.json` (name, display_name, github_repository, tenant, subscription, sops_key_url, devs_group_id, client/principal IDs por ambiente, aprovadores de PRD). `config/platform.json`: client IDs da identidade de plataforma.
 - **Código do Falco no runner**: vem pela action interna `.github/actions/falco` (o GitHub baixa o repo inteiro; sem token extra). A tag do `uses:` da action é ajustada pelo `scripts/release.sh`.
 - **Segredos — decisão consciente do Rodrigo**: valores das variáveis de ambiente passam pelo Git criptografados (SOPS) e são gravados no Key Vault pelo Terraform. Consequência aceita: ficam em texto puro no tfstate → storage de state tratado como sensível. Evolução futura possível: `value_wo` (write-only) ou superintendência gravando o valor direto no cofre.
@@ -54,7 +57,7 @@ Terraform · Azure · GitHub (repos privados) · GitHub Actions · SOPS (chave n
 - **Locks ReadOnly** em `rg-falco-core` e `rg-falco-tfstate-*` (`scripts/bootstrap/lib.sh`): defesa em profundidade sobre a plataforma. Scripts de bootstrap destravam e religam.
 - **RG da solution** precisa ter a tag `superintendencia` da própria (checado no `falco-run.sh` antes do plan/apply; defesa extra ao RBAC).
 - **Região (decidido em 2026-11-09)**: `config/regions.json` (lista, padrão por ambiente, região fixa do RG). Schemas: `location` com `x-falco-kind: region` e `enum` igual à lista (teste da CLI confere); `solution.location` é `const: brazilsouth`.
-- **CLI `falco`** (Go, `cli/`, módulo na raiz `github.com/RodrigoPretes/falco`): embute `schemas/`, `config/superintendencias/`, `config/regions.json` e `templates/` (`assets.go`) → versão da CLI = tag. Perguntas vêm do schema (só `required` ou `x-falco-ask`; `x-falco-prompt`, `x-falco-suggest`, `x-falco-kind: region|secrets`). Segredos nunca no terminal: `<recurso>.secrets.json` (pacote `secretsfile`); a pipeline reprova `*.secrets.json` commitado. `falco encrypt --<sup>` usa `sops --azure-kv` com a chave do config e recusa chave de outra superintendência. Release por GoReleaser (`.github/workflows/cli-release.yml`) na tag.
+- **CLI `falco`** (Go, `cli/`, módulo na raiz `github.com/RodrigoPretes/falco`): embute `schemas/`, `config/superintendencias/`, `config/{regions,networks,domains,roles}.json` e `templates/` (`assets.go`) → versão da CLI = tag. Perguntas vêm do schema (só `required` ou `x-falco-ask`; `x-falco-prompt`, `x-falco-suggest`, `x-falco-when`, `x-falco-kind: region|secrets|subnet|domain|ref|role`; array de objetos não é perguntado). Segredos nunca no terminal: `<recurso>.secrets.json` (pacote `secretsfile`); a pipeline reprova `*.secrets.json` commitado. `falco encrypt --<sup>` usa `sops --azure-kv` com a chave do config e recusa chave de outra superintendência. Release por GoReleaser (`.github/workflows/cli-release.yml`) na tag.
 - **Versões** (`config/versions.env`): Terraform 1.15.7, sops 3.13.3; azurerm 4.81 (lock files commitados por stack, plataforma linux_amd64).
 - **Infra base** (`scripts/bootstrap/`): `bootstrap-platform.sh` cria `rg-falco-tfstate-<env>`/`stfalcotfstate<env>`, `rg-falco-core`/`kv-falco-keys` e a identidade de plataforma; `onboard.sh <sup> key|devs|github|identity|all` cria chave SOPS, grupo de devs, identidades com RBAC e credenciais federadas (também na de plataforma), grava `config/superintendencias/<sup>.json` e configura o OIDC no GitHub; `offboard.sh <sup>` remove tudo (RGs, identidades, states, chave, grupo, config) e arquiva o repo.
 
@@ -66,18 +69,18 @@ schemas/<tipo>.schema.json
 scripts/falco-run.sh    validate | plan <env> | apply <env> | changed <env>
 scripts/install-tools.sh   idempotente; ferramentas Python em venv (PEP 668)
 scripts/gh/             require-pr, apply-gate/merge (falco apply), report (mensagens no PR), gate de aprovação (issue)
-scripts/bootstrap/      infra base, onboard.sh e offboard.sh de superintendência (az CLI + gh)
+scripts/bootstrap/      infra base (inclui rede de teste do catálogo), onboard.sh e offboard.sh de superintendência (az CLI + gh)
 scripts/release.sh      lança versão (tag) do Falco
 .github/workflows/falco.yml        workflow reutilizável chamado pelas superintendências
 .github/workflows/ci.yml           CI deste repo (terraform fmt/validate, shellcheck, go vet/test)
 .github/workflows/cli-release.yml  publica a CLI na Release da tag (GoReleaser)
 .github/actions/falco/             action interna (contexto, ferramentas, login, execução)
-config/                 versions.env, backends.json, platform.json, superintendencias/<sup>.json
+config/                 versions.env, backends.json, platform.json, regions/networks/domains/roles.json, superintendencias/<sup>.json
 templates/superintendencia/   template do repo de superintendência (falco init)
 assets.go, go.mod       embed dos schemas/config/templates na CLI
 policies/.checkov.yaml  policy-as-code no plan (soft-fail por enquanto)
 cli/                    CLI falco em Go (cmd/falco, internal/{catalog,resource,repo,sops,wizard,commands})
-docs/                   arquitetura (Mermaid) e setup (GitHub + Azure)
+docs/                   arquitetura (Mermaid), setup (GitHub + Azure), novo-tipo-de-recurso (padrão de tipos)
 ```
 
 ## Pendências / próximos passos
@@ -102,5 +105,5 @@ docs/                   arquitetura (Mermaid) e setup (GitHub + Azure)
 ## Regras de trabalho
 - Nunca rodar `terraform apply` ou `destroy` localmente contra ambientes reais; apply só via pipeline.
 - Não commitar `*.tfstate`, planos, `*.tfvars(.json)` nem JSON de superintendência com segredo descriptografado.
-- Ao criar um tipo de recurso novo: `modules/<tipo>` + `stacks/<tipo>` + `schemas/<tipo>.schema.json` (com `x-falco-*` para a CLI) + exemplo na doc. Se usar resource provider novo, registrar no `bootstrap-platform.sh`.
+- Ao criar ou alterar um tipo de recurso: seguir `docs/novo-tipo-de-recurso.md` (checklist, contrato do schema, regras de Terraform) e atualizar a tabela/exemplos de lá.
 - Mudou algo da CLI: `go test ./... && go vet ./...` e `gofmt`.

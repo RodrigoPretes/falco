@@ -40,7 +40,9 @@ func ParseValue(f catalog.Field, text string) (any, error) {
 			return nil, fmt.Errorf("%s: número inteiro inválido", f.Name)
 		}
 		return n, nil
-	case catalog.KindEnum:
+	case catalog.KindObjectList:
+		return nil, fmt.Errorf("%s é uma lista de objetos: edite direto no JSON (veja o exemplo na documentação do tipo)", f.Name)
+	case catalog.KindEnum, catalog.KindRole:
 		for _, e := range f.Enum {
 			if e == text {
 				return text, nil

@@ -36,12 +36,17 @@ SUP_DIR="${SUP_DIR:-$PWD}"
 FALCO_SUPERINTENDENCIA="${FALCO_SUPERINTENDENCIA:?defina FALCO_SUPERINTENDENCIA}"
 BASE_REF="${FALCO_BASE_REF:-HEAD^1}"
 
-# Ordem de processamento: "solution" (resource group) primeiro, depois os demais tipos em ordem alfabética.
-# Todo diretório em stacks/ é um tipo; criar um tipo novo = criar stacks/<tipo> + schemas/<tipo>.schema.json.
-ORDER=(solution)
+# Ordem de processamento por dependência: "x-falco-order" do schema (solution 0, base 10, compute 20,
+# roleassignment 90; sem anotação = 50), empate em ordem alfabética.
+# Todo diretório em stacks/ é um tipo; criar um tipo novo = ver docs/novo-tipo-de-recurso.md.
+ORDER=()
 while read -r t; do
-  [[ "$t" != "solution" ]] && ORDER+=("$t")
-done < <(find "$FALCO_DIR/stacks" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
+  ORDER+=("$t")
+done < <(
+  find "$FALCO_DIR/stacks" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | while read -r t; do
+    printf '%s %s\n' "$(jq -r '."x-falco-order" // 50' "$FALCO_DIR/schemas/$t.schema.json" 2>/dev/null || echo 50)" "$t"
+  done | sort -k1,1n -k2,2 | cut -d' ' -f2
+)
 PATH_RE='^([a-z0-9-]+)/(hml|prd)/([a-z0-9-]+)/([A-Za-z0-9-]+)\.json$'
 # Pathspec do git: arquivos em subpastas, fora de pastas ocultas (.github etc.) e sem .gitkeep.
 PATHSPEC=(':(glob)*/**' ':(exclude,glob).*/**' ':(exclude,glob)**/.gitkeep')
@@ -120,7 +125,77 @@ changed_files() { # $1 = filtro do git diff (AMR = adicionados/modificados/renom
 }
 
 changed_in_env() { # JSONs adicionados/modificados no ambiente $ENV_FILTER
-  changed_files AMR | grep -E "^[^/]+/${ENV_FILTER}/" || true
+  {
+    changed_files AMR | grep -E "^[^/]+/${ENV_FILTER}/" || true
+    # PR de upgrade do Falco (mudou o workflow): re-aplica todas as solutions do ambiente, para o RG pegar a
+    # versão nova do módulo solution (ex.: allowlist de roles da condição ABAC).
+    if [[ -n "$(git -C "$SUP_DIR" diff --name-only "$BASE_REF" HEAD -- .github/workflows/falco.yml)" ]]; then
+      git -C "$SUP_DIR" ls-files -- "*/${ENV_FILTER}/solution/*.json"
+    fi
+  } | awk 'NF && !seen[$0]++'
+}
+
+# Catálogos do Falco (mesma tag): redes, domínios e roles. Lidos pelo validate.
+NETWORKS="$FALCO_DIR/config/networks.json"
+DOMAINS="$FALCO_DIR/config/domains.json"
+ROLES="$FALCO_DIR/config/roles.json"
+
+# Campos de catálogo/referência de um tipo: "<campo>\t<kind>\t<extra>" (extra = purpose, tipo ref, ref-from, lookup).
+catalog_fields() { # $1 = schema
+  jq -r '.properties.parameters.properties | to_entries[]
+    | select(.value["x-falco-kind"] | IN("subnet", "domain", "ref", "role"))
+    | [.key, .value["x-falco-kind"],
+       (.value["x-falco-subnet-purpose"] // .value["x-falco-ref"] // ("@" + (.value["x-falco-ref-from"] // ""))),
+       (.value["x-falco-ref-lookup"] // false | tostring)] | @tsv' "$1"
+}
+
+# Confere subnets, domínios, referências e roles contra os catálogos e o próprio repo.
+validate_catalogs() { # $1 = arquivo relativo, $2 = schema, $3 = solution, $4 = env
+  local f="$1" path="$SUP_DIR/$1" solution="$3" env="$4" field kind extra lookup val
+  while IFS=$'\t' read -r field kind extra lookup; do
+    [[ -z "$field" ]] && continue
+    val=$(jq -r --arg k "$field" '.parameters[$k] // empty' "$path")
+    [[ -z "$val" ]] && continue
+    case "$kind" in
+      subnet)
+        local sn
+        sn=$(jq -c --arg e "$env" --arg k "$val" '.environments[$e].subnets[$k] // empty' "$NETWORKS")
+        if [[ -z "$sn" ]]; then
+          fail "$f" "$field: subnet '$val' não existe no catálogo de $env (config/networks.json do Falco). Use a CLI falco para escolher."
+        elif [[ "$(jq -r .purpose <<< "$sn")" != "$extra" ]]; then
+          fail "$f" "$field: subnet '$val' é de $(jq -r .purpose <<< "$sn"); este campo precisa de uma subnet de $extra"
+        elif [[ "$(jq -r '.parameters.location // empty' "$path")" != "" && \
+                "$(jq -r '.parameters.location' "$path")" != "$(jq -r .region <<< "$sn")" ]]; then
+          fail "$f" "$field: subnet '$val' fica em $(jq -r .region <<< "$sn"), mas o recurso está em $(jq -r '.parameters.location' "$path"). Use a mesma região."
+        fi
+        ;;
+      domain)
+        if ! jq -e --arg e "$env" --arg d "$val" '(.[$e] // []) | index($d)' "$DOMAINS" >/dev/null; then
+          fail "$f" "$field: domínio '$val' não está em config/domains.json para $env ($(jq -r --arg e "$env" '(.[$e] // []) | join(", ")' "$DOMAINS"))"
+        fi
+        ;;
+      ref)
+        local rtype="$extra" ref
+        [[ "$rtype" == @* ]] && rtype=$(jq -r --arg k "${rtype#@}" '.parameters[$k] // empty' "$path")
+        [[ "$rtype" == "resourcegroup" || -z "$rtype" ]] && continue
+        ref="$solution/$env/$rtype/$val.json"
+        if [[ ! -f "$SUP_DIR/$ref" ]]; then
+          fail "$f" "$field: '$val' não existe (falta $ref). Declare o $rtype antes ou corrija o nome."
+        elif [[ "$lookup" == "true" ]] && git -C "$SUP_DIR" diff --name-only --diff-filter=A "$BASE_REF" HEAD -- "$ref" | grep -q .; then
+          fail "$f" "$field: $ref é criado neste mesmo PR, mas o plan precisa ler esse $rtype já existente. Faça o merge do $rtype primeiro (PR separado) e depois este."
+        fi
+        ;;
+      role)
+        local target
+        target=$(jq -r '.parameters.target_type // empty' "$path")
+        if ! jq -e --arg r "$val" '.roles[] | select(.name == $r)' "$ROLES" >/dev/null; then
+          fail "$f" "$field: '$val' fora da lista permitida (config/roles.json do Falco)"
+        elif [[ -n "$target" ]] && ! jq -e --arg r "$val" --arg t "$target" '.roles[] | select(.name == $r) | .targets | index($t)' "$ROLES" >/dev/null; then
+          fail "$f" "$field: '$val' não pode ser atribuída em $target (aceita: $(jq -r --arg r "$val" '.roles[] | select(.name == $r) | .targets | join(", ")' "$ROLES"))"
+        fi
+        ;;
+    esac
+  done < <(catalog_fields "$2")
 }
 
 # ---------------------------------------------------------------- validate
@@ -168,6 +243,8 @@ validate_file() {
   if [[ "$type" != "solution" && ! -f "$SUP_DIR/$solution/$env/solution/$solution.json" ]]; then
     fail "$f" "falta $solution/$env/solution/$solution.json (a solution precisa existir no ambiente; a CLI falco cria)"
   fi
+
+  validate_catalogs "$f" "$schema" "$solution" "$env"
 
   # Segredos nunca em texto puro: se houver secrets, precisa ter bloco sops e todos os valores ENC[...].
   local n_secrets

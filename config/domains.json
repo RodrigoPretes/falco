@@ -1,0 +1,5 @@
+{
+  "_leia-me": "Domínios com certificado wildcard, por ambiente. O webapp guarda só o prefixo (1º rótulo, ex.: pix-api) e o domínio daqui; fqdn = <prefixo>.<domínio>. O 1º de cada lista é o padrão da CLI. PLACEHOLDER: troque pelos domínios reais.",
+  "hml": ["hml.empresa.com.br"],
+  "prd": ["empresa.com.br"]
+}

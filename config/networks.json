@@ -1,0 +1,7 @@
+{
+  "_leia-me": "Catálogo de redes existentes (o Falco NÃO cria nem altera VNet/subnet). Gerado pelo scripts/bootstrap/bootstrap-platform.sh para a rede de teste; redes reais entram aqui por PR na Plataforma. O JSON da superintendência guarda só a chave da subnet; o ID vem daqui. purpose: appservice | postgresql | mysql | privateendpoint | vm. A região do recurso precisa ser a da subnet.",
+  "environments": {
+    "hml": { "subnets": {}, "private_dns_zones": {} },
+    "prd": { "subnets": {}, "private_dns_zones": {} }
+  }
+}

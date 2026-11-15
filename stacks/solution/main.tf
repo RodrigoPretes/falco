@@ -56,6 +56,11 @@ variable "tags" {
   default = {}
 }
 
+# Allowlist de roles (config/roles.json do Falco, na mesma tag): vira a condição ABAC do RBAC Administrator.
+locals {
+  allowed_role_ids = [for r in jsondecode(file("${path.module}/../../config/roles.json")).roles : r.id]
+}
+
 module "solution" {
   source      = "../../modules/solution"
   solution    = var.solution
@@ -65,6 +70,7 @@ module "solution" {
 
   superintendencia              = var.superintendencia
   superintendencia_principal_id = var.superintendencia_principal_id
+  allowed_role_ids              = local.allowed_role_ids
 }
 
 output "resource_group_name" {

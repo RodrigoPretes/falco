@@ -163,6 +163,10 @@ do_identity() {
     # Só os blobs da própria superintendência (o state de outra tem os segredos dela em texto puro).
     assign "Storage Blob Data Contributor" "$sa_id" "$principal_id" ServicePrincipal "$(state_condition StringStartsWith "$SUP/")"
     assign "Key Vault Crypto User" "$(key_scope)" "$principal_id" ServicePrincipal
+    # Rede do catálogo: só join nas subnets/zonas privadas (o RG da rede pode não existir se não houver catálogo).
+    if az group show -n "$NETWORK_RG_PREFIX-$env" -o none 2>/dev/null; then
+      assign "$NETWORK_ROLE_NAME" "$(az group show -n "$NETWORK_RG_PREFIX-$env" --query id -o tsv)" "$principal_id" ServicePrincipal
+    fi
 
     # Credenciais federadas: só o workflow do Falco nesta versão, chamado pelo repo da superintendência.
     fed "$id_name" "pr-$ref_slug" pull_request

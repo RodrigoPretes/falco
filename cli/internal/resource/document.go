@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/RodrigoPretes/falco/cli/internal/catalog"
@@ -185,4 +187,31 @@ func Defaults(t catalog.ResourceType) map[string]any {
 		out[f.Name] = f.Default
 	}
 	return out
+}
+
+// ExistingNames lista os nomes dos recursos de um tipo já declarados na solution/ambiente (para campos ref).
+func ExistingNames(root string, ctx Context, typeName string) ([]string, error) {
+	matches, err := filepath.Glob(filepath.Join(root, ctx.Solution, ctx.Environment, typeName, "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, m := range matches {
+		base := filepath.Base(m)
+		if strings.HasSuffix(base, ".secrets.json") {
+			continue
+		}
+		out = append(out, strings.TrimSuffix(base, ".json"))
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// PruneInapplicable remove os valores de campos que não valem para os demais (x-falco-when).
+func PruneInapplicable(t catalog.ResourceType, values map[string]any) {
+	for _, f := range t.Fields {
+		if !f.Applies(values) {
+			delete(values, f.Name)
+		}
+	}
 }
