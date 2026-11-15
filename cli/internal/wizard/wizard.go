@@ -362,7 +362,7 @@ func (w *Wizard) askField(f catalog.Field, req resource.Request) (any, error) {
 		if err != nil || value == "" {
 			return nil, err
 		}
-		return value, nil
+		return resource.ParseValue(f, value)
 
 	case catalog.KindBoolean:
 		value, _ := f.Default.(bool)

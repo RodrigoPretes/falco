@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "falco/storage.schema.json",
+  "x-falco-order": 10,
+  "title": "Falco — Storage Account",
+  "type": "object",
+  "required": [
+    "falco",
+    "parameters"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "falco": {
+      "type": "object",
+      "required": [
+        "resource",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resource": {
+          "const": "storage"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "solution",
+        "environment",
+        "name",
+        "private_endpoint_subnet"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "solution": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$"
+        },
+        "environment": {
+          "enum": [
+            "hml",
+            "prd"
+          ]
+        },
+        "name": {
+          "description": "Nome do storage account: 3-24 caracteres, só letras minúsculas e números, único no Azure.",
+          "type": "string",
+          "pattern": "^[a-z0-9]{3,24}$",
+          "x-falco-prompt": "Nome do storage account",
+          "x-falco-suggest": "st{superintendencia}{solution}{environment}"
+        },
+        "location": {
+          "description": "Região do storage account (a mesma da subnet do private endpoint).",
+          "x-falco-kind": "region",
+          "enum": [
+            "brazilsouth",
+            "eastus2",
+            "eastus",
+            "centralus",
+            "southcentralus",
+            "westus2",
+            "westus3"
+          ]
+        },
+        "private_endpoint_subnet": {
+          "description": "Subnet (catálogo config/networks.json) onde ficam os private endpoints. Precisa ser da mesma região do storage.",
+          "x-falco-prompt": "Subnet do private endpoint",
+          "x-falco-kind": "subnet",
+          "x-falco-subnet-purpose": "privateendpoint",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+        },
+        "account_replication_type": {
+          "description": "Redundância: LRS (local), ZRS (zonas), GRS/GZRS (geo).",
+          "x-falco-prompt": "Redundância",
+          "enum": [
+            "LRS",
+            "ZRS",
+            "GRS",
+            "GZRS"
+          ],
+          "default": "LRS"
+        },
+        "access_tier": {
+          "description": "Camada de acesso padrão dos blobs.",
+          "x-falco-prompt": "Camada de acesso",
+          "enum": [
+            "Hot",
+            "Cool"
+          ],
+          "default": "Hot"
+        },
+        "containers": {
+          "description": "Containers de blob (privados). 3-63 caracteres: minúsculas, números e hífen.",
+          "x-falco-prompt": "Containers",
+          "x-falco-ask": true,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "queues": {
+          "description": "Filas (Storage Queue). 3-63 caracteres: minúsculas, números e hífen. Com filas, o Falco cria também o private endpoint de queue.",
+          "x-falco-prompt": "Filas",
+          "x-falco-ask": true,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "versioning_enabled": {
+          "description": "Versionamento de blobs.",
+          "x-falco-prompt": "Versionamento de blobs?",
+          "type": "boolean",
+          "default": true
+        },
+        "delete_retention_days": {
+          "description": "Dias de soft delete de blobs e containers (1-365).",
+          "x-falco-prompt": "Retenção de exclusão (dias)",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365,
+          "default": 7
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-falco-prompt": "Tags extras",
+          "description": "Tags extras (solution, environment, superintendencia e managed_by são automáticas)."
+        }
+      }
+    },
+    "sops": {
+      "type": "object"
+    }
+  },
+  "description": "Storage account (StorageV2) privado: sem acesso público, só Entra ID (sem chave de acesso), TLS 1.2, com private endpoint de blob (e de queue, se houver filas) numa subnet do catálogo."
+}

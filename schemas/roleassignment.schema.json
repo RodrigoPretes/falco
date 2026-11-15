@@ -67,7 +67,10 @@
             "resourcegroup",
             "keyvault",
             "managedidentity",
-            "nsg"
+            "nsg",
+            "storage",
+            "servicebus",
+            "containerregistry"
           ],
           "default": "resourcegroup"
         },
@@ -81,7 +84,10 @@
             "target_type": [
               "keyvault",
               "managedidentity",
-              "nsg"
+              "nsg",
+              "storage",
+              "servicebus",
+              "containerregistry"
             ]
           },
           "type": "string",

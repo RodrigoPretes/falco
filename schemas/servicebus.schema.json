@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "falco/servicebus.schema.json",
+  "x-falco-order": 10,
+  "title": "Falco — Service Bus",
+  "type": "object",
+  "required": [
+    "falco",
+    "parameters"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "falco": {
+      "type": "object",
+      "required": [
+        "resource",
+        "schemaVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resource": {
+          "const": "servicebus"
+        },
+        "schemaVersion": {
+          "const": 1
+        }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "required": [
+        "solution",
+        "environment",
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "solution": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$"
+        },
+        "environment": {
+          "enum": [
+            "hml",
+            "prd"
+          ]
+        },
+        "name": {
+          "description": "Nome do namespace: 6-50 caracteres, começa com letra, letras/números/hífen, único no Azure.",
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9-]{4,48}[a-zA-Z0-9]$",
+          "x-falco-prompt": "Nome do namespace",
+          "x-falco-suggest": "sb-{superintendencia}-{solution}-{environment}"
+        },
+        "location": {
+          "description": "Região do namespace (Premium: a mesma da subnet do private endpoint).",
+          "x-falco-kind": "region",
+          "enum": [
+            "brazilsouth",
+            "eastus2",
+            "eastus",
+            "centralus",
+            "southcentralus",
+            "westus2",
+            "westus3"
+          ]
+        },
+        "sku": {
+          "description": "Standard (público, mais barato) ou Premium (rede privada, recursos dedicados).",
+          "x-falco-prompt": "SKU",
+          "x-falco-ask": true,
+          "enum": [
+            "Standard",
+            "Premium"
+          ],
+          "default": "Standard"
+        },
+        "capacity": {
+          "description": "Unidades de mensageria do Premium (1, 2, 4, 8 ou 16).",
+          "x-falco-prompt": "Unidades (Premium)",
+          "x-falco-when": {
+            "sku": "Premium"
+          },
+          "enum": [
+            1,
+            2,
+            4,
+            8,
+            16
+          ],
+          "default": 1
+        },
+        "private_endpoint_subnet": {
+          "description": "Subnet (catálogo config/networks.json) do private endpoint. Só Premium; mesma região do namespace.",
+          "x-falco-prompt": "Subnet do private endpoint",
+          "x-falco-kind": "subnet",
+          "x-falco-subnet-purpose": "privateendpoint",
+          "x-falco-ask": true,
+          "x-falco-when": {
+            "sku": "Premium"
+          },
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+        },
+        "queues": {
+          "description": "Filas. Letras, números, ponto, hífen e sublinhado.",
+          "x-falco-prompt": "Filas",
+          "x-falco-ask": true,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9._-]{0,258}[a-zA-Z0-9])?$"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "topics": {
+          "description": "Tópicos (as assinaturas virão numa versão futura do tipo).",
+          "x-falco-prompt": "Tópicos",
+          "x-falco-ask": true,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9]([a-zA-Z0-9._-]{0,258}[a-zA-Z0-9])?$"
+          },
+          "uniqueItems": true,
+          "default": []
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-falco-prompt": "Tags extras",
+          "description": "Tags extras (solution, environment, superintendencia e managed_by são automáticas)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "sku": {
+                "const": "Premium"
+              }
+            },
+            "required": [
+              "sku"
+            ]
+          },
+          "then": {
+            "required": [
+              "private_endpoint_subnet"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "private_endpoint_subnet"
+                  ]
+                },
+                {
+                  "required": [
+                    "capacity"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "sops": {
+      "type": "object"
+    }
+  },
+  "description": "Namespace do Service Bus com filas e tópicos. Autenticação só por Entra ID (sem connection string): dê acesso com roleassignment (Azure Service Bus Data Sender/Receiver). Premium: rede privada (private endpoint, sem acesso público); Standard: acesso público (o Azure não oferece private endpoint no Standard)."
+}
