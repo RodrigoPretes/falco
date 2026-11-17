@@ -3,13 +3,15 @@
 # As identidades Azure desta superintendência só aceitam tokens emitidos para esse workflow nessa versão.
 name: falco
 
+# O próprio workflow está nos paths: o PR de upgrade de versão do Falco roda a pipeline e re-aplica as solutions
+# (o RG pega a versão nova do módulo solution, ex.: a allowlist de roles).
 on:
   pull_request:
     branches: [main]
-    paths: ["*/hml/**", "*/prd/**"]
+    paths: ["*/hml/**", "*/prd/**", ".github/workflows/falco.yml"]
   push:
     branches: [main]
-    paths: ["*/hml/**", "*/prd/**"]
+    paths: ["*/hml/**", "*/prd/**", ".github/workflows/falco.yml"]
   issue_comment:          # "falco apply" comentado no PR (o Falco ignora os outros comentários)
     types: [created]
 
