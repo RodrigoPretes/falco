@@ -238,7 +238,10 @@ locals {
 
 Mudou um catálogo → release do Falco (CLI e pipeline embutem a versão da tag). Mudou `roles.json` → os RGs
 existentes só pegam a nova allowlist quando a solution é re-aplicada: o **PR de upgrade de versão** (que altera
-`.github/workflows/falco.yml` da superintendência) re-planeja e re-aplica todas as solutions automaticamente.
+`.github/workflows/falco.yml` da superintendência) re-planeja e re-aplica todas as solutions automaticamente — o
+workflow da superintendência tem o próprio arquivo nos `paths` para isso. Merge do PR de upgrade: **pelo botão**
+quando a main ainda está numa versão que não re-aplica as solutions (o `falco apply` roda o workflow da main; o
+push do merge já roda a versão nova: apply HML + issue de aprovação de PRD).
 
 Rede de **teste** (`scripts/bootstrap/test-network.sh`): tem custo fixo (zonas DNS privadas, ~US$ 4/mês por
 ambiente), então só fica no ar durante os testes — `up` cria VNet/subnets/zonas e dá a role às identidades,
