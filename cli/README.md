@@ -11,7 +11,7 @@ Código: `cli/` (Go). Os schemas, as superintendências e o template de reposit�
 ## Instalação
 
 ```bash
-gh release download v0.3.0 -R RodrigoPretes/falco -p 'falco_linux_amd64.tar.gz'
+gh release download -R RodrigoPretes/falco -p 'falco_linux_amd64.tar.gz'   # sem tag = última release
 tar xzf falco_linux_amd64.tar.gz falco && sudo mv falco /usr/local/bin/
 ```
 Também precisa de: `sops` (https://github.com/getsops/sops/releases), `az login` e estar no grupo
